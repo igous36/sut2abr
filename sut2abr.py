@@ -91,9 +91,15 @@ def read_sut(path):
                 png = png_from_blob(materials[pth]) if pth in materials else None
                 if png:
                     tips.append(png)
+        dual_tips = []
+        if variant.get("UseDualBrush") and variant.get("DualUsePatternImage"):
+            for pth in blob_paths(variant.get("DualPatternImageArray")):
+                png = png_from_blob(materials[pth]) if pth in materials else None
+                if png:
+                    dual_tips.append(png)
         texture = [p for p in blob_paths(variant.get("TextureImage")) if p in materials]
         return {"name": name or os.path.splitext(os.path.basename(path))[0],
-                "variant": variant, "tips": tips,
+                "variant": variant, "tips": tips, "dual_tips": dual_tips,
                 "texture_png": png_from_blob(materials[texture[0]]) if texture else None}
     finally:
         con.close()
@@ -114,6 +120,10 @@ def crop_mask(mask):
     return mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 # ---------------------------------------------------------------- 参数映射
+
+# CSP 双重笔刷合成模式 → PS 双重画笔模式。PS 只有 正片叠底/变暗/叠加/颜色减淡/颜色加深/线性加深/实色混合/线性高度，
+# 加亮类模式（如 发光）无法表达。CSP 枚举值尚未完全确认，未知值按正片叠底处理。
+DUAL_BLEND = {}
 
 def map_params(v, tip_w=0, tip_h=0):
     """CSP Variant → PS 画笔参数。依据 2026-12-08 三个真实 .sut 校准。"""
@@ -154,6 +164,21 @@ def map_params(v, tip_w=0, tip_h=0):
         "tex_brightness": int(max(-150, min(150, v.get("TextureBrightness", 0)))),
         "tex_contrast": int(max(-50, min(100, v.get("TextureContrast", 0)))),
     }
+    if v.get("UseDualBrush", 0):
+        d_spray = v.get("DualUseSpray", 0) > 0
+        d_size = v.get("DualSize", size) or size
+        p["dual"] = {
+            "diameter": float(max(1, min(5000, round(d_size, 1)))),
+            "hardness": float(v.get("DualHardness", 100)),
+            "angle": round(float(((v.get("DualRotation", 0) + 180) % 360) - 180), 2),
+            "roundness": float(v.get("DualThickness", 100)),
+            "spacing": float(max(1, min(1000, round(v.get("DualInterval", 25))))),
+            "flip": bool(v.get("DualPatternReverseHorizontal", 0) or v.get("DualPatternReverseVertical", 0)),
+            "blend": DUAL_BLEND.get(v.get("DualBrushCompositeMode"), "Mltp"),
+            "scatter": d_spray,
+            "scatter_pct": float(min(1000, round(v.get("DualSpraySize", d_size) / max(d_size, 0.1) * 100))) if d_spray else 0.0,
+            "count": int(max(1, min(16, v.get("DualSprayDensity", 1)))) if d_spray else 1,
+        }
     if v.get("BrushRibbon", 0):
         # 带状：ABR 无对应功能。近似为笔尖长边沿笔画方向、首尾相接盖章
         p["angle_control"] = 6          # PS「方向」
@@ -221,6 +246,31 @@ def E(t, v): return b"enum" + k(t) + k(v)
 def brVr(control=0, jitter=0.0, minimum=0.0):
     return O("brVr", [("bVTy", L(control)), ("fStp", L(25)), ("jitter", U("#Prc", jitter)), ("Mnm ", U("#Prc", minimum))])
 
+def tip_desc(name, sample_id, d):
+    if sample_id is None:
+        return O("computedBrush", [
+            ("Dmtr", U("#Pxl", d["diameter"])), ("Hrdn", U("#Prc", d["hardness"])), ("Angl", U("#Ang", d["angle"])),
+            ("Rndn", U("#Prc", d["roundness"])), ("Spcn", U("#Prc", d["spacing"])), ("Intr", B(True)),
+            ("flipX", B(False)), ("flipY", B(False))])
+    return O("sampledBrush", [
+        ("Dmtr", U("#Pxl", d["diameter"])), ("Angl", U("#Ang", d["angle"])), ("Rndn", U("#Prc", d["roundness"])),
+        ("Nm  ", T(name)), ("Spcn", U("#Prc", d["spacing"])), ("Intr", B(True)),
+        ("flipX", B(False)), ("flipY", B(False)), ("sampledData", T(sample_id))])
+
+def dual_desc(p):
+    """双重画笔（照 PS 自带 Legacy Brushes.abr 的结构）。"""
+    d = p.get("dual")
+    if not d:
+        return O("dualBrush", [("useDualBrush", B(False))])
+    return O("dualBrush", [
+        ("useDualBrush", B(True)), ("Flip", B(d["flip"])),
+        ("Brsh", tip_desc("Dual Tip", p.get("_dual_sample"), d)),
+        ("BlnM", E("BlnM", d["blend"])),
+        ("useScatter", B(d["scatter"])), ("Spcn", U("#Prc", d["scatter_pct"] if d["scatter"] else 100.0)),
+        ("Cnt ", D(float(d["count"]))), ("bothAxes", B(d["scatter"])),
+        ("countDynamics", brVr()), ("scatterDynamics", brVr()),
+    ])
+
 def preset_desc(name, sample_id, p):
     if sample_id is None:      # 无图像笔尖 → PS 计算型圆笔刷
         tip = O("computedBrush", [
@@ -247,7 +297,7 @@ def preset_desc(name, sample_id, p):
         items += [("Spcn", U("#Prc", 100.0)), ("Cnt ", D(float(p["count"]))), ("bothAxes", B(True)),
                   ("countDynamics", brVr()), ("scatterDynamics", brVr(0, p["scatter_pct"]))]
     items += [
-        ("dualBrush", O("dualBrush", [("useDualBrush", B(False))])),
+        ("dualBrush", dual_desc(p)),
         ("brushGroup", O("brushGroup", [("useBrushGroup", B(False))])),
     ]
     pat = p.get("_pattern")          # (name, id)
@@ -308,6 +358,10 @@ def write_abr(brushes, out_path):
                 patts += pattern_block(pid, pname, texture_to_pattern(tex))
                 seen[key] = (pname, pid)
             p["_pattern"] = seen[key]
+        dmask = p.pop("_dual_mask", None)
+        if dmask is not None and p.get("dual"):
+            p["_dual_sample"] = str(uuid.uuid4())
+            samples += sample_block(p["_dual_sample"], dmask)
         sid = None
         if mask is not None:
             sid = str(uuid.uuid4())
@@ -333,7 +387,7 @@ def main():
         path = sys.argv[2]
         print(json.dumps(sut_tables(path), ensure_ascii=False, indent=1))
         s = read_sut(path)
-        print("name:", s["name"], "tips:", len(s["tips"]), "texture:", bool(s["texture_png"]))
+        print("name:", s["name"], "tips:", len(s["tips"]), "dual tips:", len(s["dual_tips"]), "texture:", bool(s["texture_png"]))
         print("mapped:", json.dumps(map_params(s["variant"]), ensure_ascii=False))
         print(json.dumps({k: _jsonable(v) for k, v in s["variant"].items()}, ensure_ascii=False, indent=1))
     elif cmd == "extract":
@@ -353,13 +407,14 @@ def main():
         brushes = []
         for f in sut_files(sys.argv[2]):
             s = read_sut(f)
+            dual_mask = crop_mask(tip_to_mask(s["dual_tips"][0])) if s["dual_tips"] else None
             if not s["tips"]:
-                p = map_params(s["variant"]); p["_texture_png"] = s["texture_png"]
+                p = map_params(s["variant"]); p["_texture_png"] = s["texture_png"]; p["_dual_mask"] = dual_mask
                 brushes.append((s["name"], None, p))
                 print(f"{f}: 无图像笔尖，转为圆形笔刷"); continue
             for i, png in enumerate(s["tips"]):
                 mask = crop_mask(tip_to_mask(png))
-                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture_png"] = s["texture_png"]
+                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture_png"] = s["texture_png"]; p["_dual_mask"] = dual_mask
                 nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
                 brushes.append((nm, mask, p))
         if variants:
