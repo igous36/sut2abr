@@ -1,0 +1,58 @@
+# sut2abr
+
+**SUT 转 ABR：把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）。**
+**Convert Clip Studio Paint brushes (.sut) to Photoshop brushes (.abr).**
+
+本地运行，不上传任何文件。生成的 ABR 为 v6.2 格式，Photoshop、Krita、GIMP 均可读取。
+
+> 状态：原型。已用 22 支真实 CSP 笔刷测试，Photoshop 2027 可正常导入。
+
+## 用法
+
+```
+pip install -r requirements.txt          # Pillow、numpy；Python 3.7+
+
+python sut2abr.py convert  <file.sut | 文件夹> <out.abr>   # 转换
+python sut2abr.py extract  <file.sut | 文件夹> <out_dir>   # 导出笔尖、纸张纹理 PNG 和参数 JSON
+python sut2abr.py inspect  <file.sut>                      # 查看表结构、原始参数和映射结果
+```
+
+`convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」版本，用于对照纹理的明暗方向。
+
+## 转换内容
+
+| CSP | Photoshop | 说明 |
+| --- | --- | --- |
+| 笔尖图像 | 采样笔尖 | 取素材包内的缩略图（最长边约 300px） |
+| 无图像的圆形笔 | 计算型圆笔刷 | 直径、硬度、间距 |
+| 多笔尖 | 多支画笔 | PS 一个预设只能有一个笔尖，拆分为「名称 1/2/3」 |
+| 笔刷尺寸、间隔、角度、厚度 | 直径、间距、角度、圆度 | |
+| 尺寸 / 不透明度 / 流量的笔压 | 形状动态、传递（钢笔压力） | 含尺寸最小值；压感曲线形状不保留 |
+| 随机旋转 | 角度抖动 | |
+| 喷枪 | 散布 + 数量 | 近似 |
+| 笔尖颜色变化 | 颜色动态 | 近似 |
+| 纸张纹理 | 纹理（图案写入 ABR） | 深度、缩放、每笔尖应用、反转、亮度、对比度 |
+| 带状（Ribbon） | 角度「方向」+ 首尾相接间距 | 近似；ABR 没有沿路径拉伸的功能，转弯处会有接缝 |
+
+不转换：混色、水彩边缘、颜色延伸、入笔/出笔、手抖修正、双重笔刷（素材可提取，尚未写入）、不透明度数值与合成模式（属于 PS 工具预设）。
+
+## 已知限制
+
+- 笔尖分辨率：CSP 原始笔尖存放在加密的 C2F 容器里，目前使用素材包内的 300px 缩略图，超大笔刷在 PS 中会偏糊。详见 [docs/FORMAT.md](docs/FORMAT.md)。
+- 纹理明暗方向的默认值仍待更多样本确认。
+
+## 文件
+
+- `sut2abr.py`：读取、参数映射、ABR 写入
+- `tools/abrprobe.py`：打印任意 ABR 的区块、图案和描述符，用于对照 Photoshop 原生文件
+- `docs/FORMAT.md`：.sut 与 ABR 的格式笔记
+
+## 致谢
+
+.sut 解析思路参考 [chsh2/import_paint_brush](https://github.com/chsh2/import_paint_brush)（GPL-3.0）与 [Loperamide/CSPExtract](https://github.com/Loperamide/CSPExtract)；ABR 结构参考 [jlai/brush-viewer](https://github.com/jlai/brush-viewer) 与 Krita 的 ABR 读取代码。
+
+请仅转换你有权使用的笔刷。转换付费笔刷仅供个人自用。
+
+## 许可
+
+GPL-3.0
