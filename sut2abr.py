@@ -78,6 +78,20 @@ def effector(blob):
     a = struct.unpack(">%di" % (len(blob) // 4), bytes(blob[:len(blob) // 4 * 4]))
     return {"flags": a[2], "min": a[3], "rand_min": a[6] if len(a) > 6 else 100}
 
+# PS 角度控制 bVTy。Krita 的 Photoshop 映射表：0 关 1 渐隐 2 钢笔压力 3 钢笔斜度 4 光笔轮 5 旋转 6 初始方向 7 方向。
+# 「方向」取 6 还是 7 待 Photoshop 实测确认（tools/bvty_test.py）。
+PS_TILT, PS_ROTATION, PS_DIRECTION = 3, 5, 6
+
+def angle_control(rot):
+    """CSP「方向」的控制源是单选：16 压感笔方向、32 笔轴旋转、64 线的方向（128 随机单独勾选，低 2 位不影响）。"""
+    if rot & 64:
+        return PS_DIRECTION
+    if rot & 32:
+        return PS_ROTATION
+    if rot & 16:
+        return PS_TILT
+    return 0
+
 def control(eff):
     """PS 每项只能选一种控制：笔压优先，其次倾斜（钢笔斜度）。速度在 PS 里没有对应，丢弃。"""
     if eff["flags"] & PRESSURE:
@@ -213,7 +227,7 @@ def map_params(v, tip_w=0, tip_h=0):
         "hue_jitter": float(v.get("BrushHueChange", 0) / 3.6),
         "sat_jitter": float(v.get("BrushSaturationChange", 0)),
         "bri_jitter": float(v.get("BrushValueChange", 0)),
-        "angle_control": 0,
+        "angle_control": angle_control(rot_eff),
         # 纸张纹理（CSP 纹理 → PS 纹理）
         "texture": bool(v.get("TextureImage")),
         "tex_each_tip": bool(v.get("TextureForPlot", 0)),
@@ -240,7 +254,7 @@ def map_params(v, tip_w=0, tip_h=0):
         }
     if v.get("BrushRibbon", 0):
         # 带状：ABR 无对应功能。近似为笔尖长边沿笔画方向、首尾相接盖章
-        p["angle_control"] = 6          # PS「方向」
+        p["angle_control"] = PS_DIRECTION
         p["angle"] = round(((p["angle"] + 90 + 180) % 360) - 180, 2)
         p["angle_jitter"] = 0.0
         p["spacing"] = 95.0
