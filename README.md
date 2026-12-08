@@ -17,7 +17,7 @@ python sut2abr.py extract  <file.sut | 文件夹> <out_dir>   # 导出笔尖、�
 python sut2abr.py inspect  <file.sut>                      # 查看表结构、原始参数和映射结果
 ```
 
-`convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」版本，用于对照纹理的明暗方向。
+`convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」版本，用于对照纹理的明暗方向。默认方向已在 Photoshop 2027 中验证（网点笔刷）。
 
 ## 转换内容
 
@@ -39,7 +39,6 @@ python sut2abr.py inspect  <file.sut>                      # 查看表结构、�
 ## 已知限制
 
 - 笔尖分辨率：CSP 原始笔尖存放在加密的 C2F 容器里，目前使用素材包内的 300px 缩略图，超大笔刷在 PS 中会偏糊。详见 [docs/FORMAT.md](docs/FORMAT.md)。
-- 纹理明暗方向的默认值仍待更多样本确认。
 
 ## 文件
 

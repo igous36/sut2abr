@@ -113,4 +113,5 @@ VMAL: u32 3, u32 长度, rect, u32 24, 26 个通道项，灰度只写 ch0
 - 动态项 `brVr`：`bVTy` 控制、`fStp`、`jitter`、`Mnm `
 - `bVTy`：0 关，1 渐隐，2 钢笔压力，3 钢笔斜度，5 初始方向，6 方向（依据 PS 自带笔刷名称推断）
 - 纹理：`useTexture`、`TxtC`（每笔尖）、`interpretation`、`textureBlendMode`、`textureDepth`、`minimumDepth`、`textureDepthDynamics`、`Txtr`（`Ptrn`：`Nm `、`Idnt` = patt 的 UUID）、`textureScale`、`InvT`、`textureBrightness`、`textureContrast`
+- 纹理明暗：CSP 纸张纹理深色处着色，PS 纹理（正片叠底）白色处着色。写入图案时取 (255 − 亮度) × alpha，`InvT` 直接对应 `TextureReverseDensity`。已在 PS 2027 用网点笔刷验证。
 - `Cnt ` 为 double 类型
