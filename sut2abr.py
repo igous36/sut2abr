@@ -5,13 +5,18 @@ SUT → ABR 原型转换器（研究用）
 用法:
   python sut2abr.py inspect  <file.sut>                 打印表结构和 Variant 参数
   python sut2abr.py extract  <file.sut|dir> <out_dir>   提取笔尖 PNG 和参数 JSON
-  python sut2abr.py convert  <file.sut|dir> <out.abr> [--tex-variants]   转换为 Photoshop ABR (v6.2)
+  python sut2abr.py convert  <file.sut|dir> <out.abr> [--tex-variants] [--thumb]   转换为 Photoshop ABR (v6.2)
+
+笔尖和纹理默认从 C2F 容器里取原图（c2f.py），取不到时退回约 300px 的缩略图；--thumb 强制用缩略图。
 
 依赖: Python 3.7+, Pillow, numpy
 """
 import json, os, sqlite3, struct, sys, uuid, io
 import numpy as np
 from PIL import Image
+import c2f
+
+FULL_RES = True
 
 # ---------------------------------------------------------------- .sut 读取
 
@@ -85,22 +90,18 @@ def read_sut(path):
                 materials[opath] = blob
         except sqlite3.OperationalError:
             pass  # 没有 MaterialFile 表 = 圆形笔尖等纯参数笔刷
-        tips = []
-        if variant.get("BrushUsePatternImage"):
-            for pth in blob_paths(variant.get("BrushPatternImageArray")):
-                png = png_from_blob(materials[pth]) if pth in materials else None
-                if png:
-                    tips.append(png)
-        dual_tips = []
-        if variant.get("UseDualBrush") and variant.get("DualUsePatternImage"):
-            for pth in blob_paths(variant.get("DualPatternImageArray")):
-                png = png_from_blob(materials[pth]) if pth in materials else None
-                if png:
-                    dual_tips.append(png)
-        texture = [p for p in blob_paths(variant.get("TextureImage")) if p in materials]
+        def mats(col):
+            return [materials[p] for p in blob_paths(variant.get(col)) if p in materials]
+        tip_blobs = mats("BrushPatternImageArray") if variant.get("BrushUsePatternImage") else []
+        dual_blobs = mats("DualPatternImageArray") if variant.get("UseDualBrush") and variant.get("DualUsePatternImage") else []
+        tex_blobs = mats("TextureImage")
+        tips = [png_from_blob(b) for b in tip_blobs]
         return {"name": name or os.path.splitext(os.path.basename(path))[0],
-                "variant": variant, "tips": tips, "dual_tips": dual_tips,
-                "texture_png": png_from_blob(materials[texture[0]]) if texture else None}
+                "variant": variant,
+                "tips": [t for t in tips if t], "tip_blobs": [b for b, t in zip(tip_blobs, tips) if t],
+                "dual_tips": dual_blobs,
+                "texture_png": png_from_blob(tex_blobs[0]) if tex_blobs else None,
+                "texture_blob": tex_blobs[0] if tex_blobs else None}
     finally:
         con.close()
 
@@ -112,6 +113,30 @@ def tip_to_mask(png_bytes):
     alpha = rgba[..., 3] / 255.0
     mask = (255.0 - lum) * alpha
     return np.clip(mask + 0.5, 0, 255).astype(np.uint8)
+
+def layer_from_blob(blob):
+    import tarfile
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blob)) as tf:
+            for m in tf.getmembers():
+                if m.name.startswith("data/") and m.name.endswith(".layer"):
+                    return tf.extractfile(m).read()
+    except tarfile.TarError:
+        pass
+    return None
+
+def material_mask(blob):
+    """素材 → 墨量图（uint8，255 = 完全着色）和来源。先取 C2F 原图，失败再用缩略图。"""
+    if FULL_RES:
+        try:
+            layer = layer_from_blob(blob)
+            m = c2f.full_res_mask(layer) if layer else None
+            if m is not None:
+                return m, "原图"
+        except Exception as e:              # 原图解析失败不影响转换
+            print(f"  原图解析失败，改用缩略图: {e!r}")
+    png = png_from_blob(blob)
+    return (tip_to_mask(png), "缩略图") if png else (None, None)
 
 def crop_mask(mask):
     ys, xs = np.nonzero(mask)
@@ -355,23 +380,21 @@ def pattern_block(pid, name, gray):
     body = struct.pack(">IIHH", 1, 1, h, w) + ustr(name) + bytes([len(bid)]) + bid + vmal
     return struct.pack(">I", len(body)) + body + b"\0" * (-len(body) % 4)
 
-def texture_to_pattern(png_bytes):
-    """CSP 纸张纹理：深色处着色。PS 纹理（正片叠底）：白色处着色。所以写入 深度图 = (255-亮度)×alpha。"""
-    return tip_to_mask(png_bytes)
+# CSP 纸张纹理：深色处着色。PS 纹理（正片叠底）：白色处着色。所以写入的图案 = 墨量图（material_mask）。
 
 def section(sub, body):
     return b"8BIM" + sub + struct.pack(">I", len(body)) + body + b"\0" * (-len(body) % 4)
 
 def write_abr(brushes, out_path):
-    """brushes: [(name, mask uint8 HxW, params)]；params["_texture_png"] 存在时写入图案"""
+    """brushes: [(name, mask uint8 HxW, params)]；params["_texture"]（墨量图）存在时写入图案"""
     samples, presets, patts, seen = b"", [], b"", {}
     for name, mask, p in brushes:
-        tex = p.pop("_texture_png", None)
+        tex = p.pop("_texture", None)
         if tex is not None and p.get("texture"):
-            key = hash(tex)
+            key = hash(tex.tobytes()) ^ hash(tex.shape)
             if key not in seen:
                 pid = str(uuid.uuid4()); pname = f"{name} 纹理"
-                patts += pattern_block(pid, pname, texture_to_pattern(tex))
+                patts += pattern_block(pid, pname, tex)
                 seen[key] = (pname, pid)
             p["_pattern"] = seen[key]
         dmask = p.pop("_dual_mask", None)
@@ -412,31 +435,43 @@ def main():
             s = read_sut(f); base = os.path.splitext(os.path.basename(f))[0]
             for i, png in enumerate(s["tips"]):
                 open(os.path.join(out, f"{base}_{i:02d}.png"), "wb").write(png)
+                m, src = material_mask(s["tip_blobs"][i])
+                if src == "原图":                          # 原图墨量存成白底黑图，方便查看
+                    Image.fromarray(255 - m).save(os.path.join(out, f"{base}_{i:02d}_full_{m.shape[1]}x{m.shape[0]}.png"))
             if s["texture_png"]:
                 open(os.path.join(out, f"{base}_texture.png"), "wb").write(s["texture_png"])
             json.dump({"name": s["name"], "variant": {k: _jsonable(v) for k, v in s["variant"].items()}},
                       open(os.path.join(out, f"{base}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             print(f"{f}: {len(s['tips'])} 个笔尖")
     elif cmd == "convert":
+        global FULL_RES
         variants = "--tex-variants" in sys.argv          # 带纹理的笔额外输出一支纹理反相版，用于确认明暗方向
-        sys.argv = [a for a in sys.argv if a != "--tex-variants"]
+        if "--thumb" in sys.argv:
+            FULL_RES = False
+        sys.argv = [a for a in sys.argv if a not in ("--tex-variants", "--thumb")]
         brushes = []
         for f in sut_files(sys.argv[2]):
             s = read_sut(f)
-            dual_mask = crop_mask(tip_to_mask(s["dual_tips"][0])) if s["dual_tips"] else None
+            dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
+            dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
+            tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
+            extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
+                            (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
             if not s["tips"]:
-                p = map_params(s["variant"]); p["_texture_png"] = s["texture_png"]; p["_dual_mask"] = dual_mask
+                p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
                 brushes.append((s["name"], None, p))
-                print(f"{f}: 无图像笔尖，转为圆形笔刷"); continue
-            for i, png in enumerate(s["tips"]):
-                mask = crop_mask(tip_to_mask(png))
-                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture_png"] = s["texture_png"]; p["_dual_mask"] = dual_mask
+                print(f"{f}: 无图像笔尖，转为圆形笔刷{extra}"); continue
+            for i, blob in enumerate(s["tip_blobs"]):
+                mask, src = material_mask(blob)
+                mask = crop_mask(mask)
+                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
                 nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
                 brushes.append((nm, mask, p))
+                print(f"{f}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
         if variants:
             extra = []
             for nm, mask, p in brushes:
-                if p.get("texture") and p.get("_texture_png") is not None:
+                if p.get("texture") and p.get("_texture") is not None:
                     q = dict(p); q["tex_invert"] = not p["tex_invert"]
                     extra.append((nm + " 纹理反相", mask, q))
             brushes += extra

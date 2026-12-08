@@ -29,7 +29,7 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 
 - `Variant.BrushPatternImageArray`：笔尖路径列表（多笔尖时有多个）
 - `Variant.TextureImage`：纸张纹理路径
-- `Variant.DualPatternImageArray`：双重笔刷的笔尖
+- `Variant.DualPatternImageArray`：双重笔刷的笔尖（`UseDualBrush` 与 `DualUsePatternImage` 都为 1 时有效）
 
 这些 BLOB 以 4 个大端 int32 开头（如 `[8, 1, 288, 132]`），后接 UTF-16LE 路径，如 `.:59:36:c32767fd54-...:data:material_0.layer`，与 `MaterialFile.OriginalPath` 对应。
 
@@ -42,9 +42,18 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 00 00 00 00 "TAIL" e959a24a
 ```
 
-- 第一个 dATA 块（标志 `01 00`）为加密或混淆数据，推断是 SQLite 第 1 页。
-- 后续块（标志 `00 00`）是明文 SQLite 页（每页 4096 字节；样本中 139266 = 2 + 34 × 4096），可见 Canvas、Layer、Offscreen、Mipmap、CanvasPreview 等表。
-- 全分辨率笔尖有望通过直接解析这些明文页取得，尚未实现。
+- 第一个 dATA 块（标志 `01 00`）加密，对应数据库最前面 5120 字节。
+- 后续块（标志 `00 00`）是明文 SQLite 页，从数据库偏移 5120 开始。页大小因文件而异（样本中见过 1024 和 4096）：
+  明文前补 `5120 % P` 字节即可按页对齐，第一页页号为 `5120 // P + 1`。`c2f.py` 对每种页大小数一数像 b-tree 页的数量，按可信度依次尝试。
+- 表与 .clip 相同：Canvas、Layer、Offscreen、Mipmap、MipmapInfo、CanvasPreview。表定义（sqlite_master）可能整页落在加密区，
+  因此 `c2f.py` 不依赖表定义，逐个扫描叶子页里的记录，找同时带 Attribute 和 BlockData 的行。
+- Offscreen.Attribute：大端 int，"Parameter" 头后依次是 宽、高、分块列数、分块行数、16 个 packing 值；BlockData 是
+  `BlockDataBeginChunk` 分块流，每块 256×256，zlib 压缩。packing (1,4) 为 RGBA（先 alpha 平面，后 BGRX），否则为单通道灰度。
+- 一个文件里有多张图：空白图、mipmap 缩小图和原图（`Layer.ResizableOriginalMipmap` 指向的那张）。取有内容的最大一张即原图。
+- 墨量：灰度图数值越大越浓，直接作为掩码；RGBA 图墨量 = alpha × (1 − 亮度)。
+
+实测（2026-12-08，6 个样本 11 个笔尖全部取出）：TREE moss 原图 1696×3199（缩略图 159×300），油彩 1000×1000，
+铅笔 原画 367×368；小笔尖（W39 网点 5×5、ぐりぐり系列）与缩略图同尺寸。与缩略图缩放后对比，相关系数 0.94–1.00。
 
 ### Effector（压感等控制）
 
@@ -115,3 +124,30 @@ VMAL: u32 3, u32 长度, rect, u32 24, 26 个通道项，灰度只写 ch0
 - 纹理：`useTexture`、`TxtC`（每笔尖）、`interpretation`、`textureBlendMode`、`textureDepth`、`minimumDepth`、`textureDepthDynamics`、`Txtr`（`Ptrn`：`Nm `、`Idnt` = patt 的 UUID）、`textureScale`、`InvT`、`textureBrightness`、`textureContrast`
 - 纹理明暗：CSP 纸张纹理深色处着色，PS 纹理（正片叠底）白色处着色。写入图案时取 (255 − 亮度) × alpha，`InvT` 直接对应 `TextureReverseDensity`。已在 PS 2027 用网点笔刷验证。
 - `Cnt ` 为 double 类型
+
+### dualBrush：双重画笔
+
+`dualBrush` 为 Objc，10 个键：`useDualBrush`、`Flip`、`Brsh`（sampledBrush 或 computedBrush）、`BlnM`（enum BlnM）、
+`useScatter`、`Spcn`、`Cnt`（doub）、`bothAxes`、`countDynamics`、`scatterDynamics`。
+
+CSP 映射：DualSize → 直径，DualHardness → 硬度，DualRotation → 角度，DualThickness → 圆度，DualInterval → 间距，
+DualUseSpray / DualSpraySize / DualSprayDensity → 散布 / 散布比例 / 数量。双重笔尖没有角度抖动，`DualRotationEffector` 的随机旋转无法保留。
+
+`DualBrushCompositeMode` 就是 CSP「应用方法」下拉菜单的顺序（从 0 起）。已用 T4/T6 魔法（8）和 W18 抽纹（11）核对。
+PS 双重画笔只有 8 种模式，其余取最接近的：
+
+| 值 | CSP | PS |
+| --- | --- | --- |
+| 0 | 正常 | 正片叠底 ≈ |
+| 1 | 正片叠底 | 正片叠底 `Mltp` |
+| 2 | 线性减淡（发光） | 颜色减淡 ≈ |
+| 3 | 减去 | 线性加深 ≈ |
+| 4 | 变暗 | 变暗 `Drkn` |
+| 5 | 变亮 | 叠加 ≈ |
+| 6 | 滤色 | 颜色减淡 ≈ |
+| 7 | 叠加 | 叠加 `Ovrl` |
+| 8 | 颜色减淡 | 颜色减淡 `CDdg` |
+| 9 | 颜色加深 | 颜色加深 `CBrn` |
+| 10 | 线性加深 | 线性加深 `linearBurn` |
+| 11 | 实色混合 | 实色混合 `hardMix` |
+| 12 | 线性高度 | 线性高度 `linearHeight` |
