@@ -10,7 +10,7 @@
 | --- | --- |
 | Manager | 文件版本（Version=146）、根节点 UUID |
 | Node | `NodeName` 笔刷名；`NodeVariantID` 指向当前参数行 |
-| Variant | 两行：当前参数行和初始值行。200 多列，列名即参数名 |
+| Variant | 两行：当前参数行（`VariantID` = `Node.NodeVariantID`）和初始值行（几乎全为 NULL）。200 多列，列名即参数名 |
 | MaterialFile | 素材：`OriginalPath`、`FileData`。纯参数笔刷没有这张表 |
 
 ### 素材（MaterialFile.FileData）
@@ -31,7 +31,7 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 - `Variant.TextureImage`：纸张纹理路径
 - `Variant.DualPatternImageArray`：双重笔刷的笔尖
 
-这些 BLOB 以 4 个大端 int32 开头，后接 UTF-16LE 路径，如 `.:59:36:c32767fd54-...:data:material_0.layer`，与 `MaterialFile.OriginalPath` 对应。
+这些 BLOB 以 4 个大端 int32 开头（如 `[8, 1, 288, 132]`），后接 UTF-16LE 路径，如 `.:59:36:c32767fd54-...:data:material_0.layer`，与 `MaterialFile.OriginalPath` 对应。
 
 ### C2F 容器（.layer）
 
@@ -43,7 +43,7 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 ```
 
 - 第一个 dATA 块（标志 `01 00`）为加密或混淆数据，推断是 SQLite 第 1 页。
-- 后续块（标志 `00 00`）是明文 SQLite 页（每页 4096 字节），可见 Canvas、Layer、Offscreen、Mipmap、CanvasPreview 等表。
+- 后续块（标志 `00 00`）是明文 SQLite 页（每页 4096 字节；样本中 139266 = 2 + 34 × 4096），可见 Canvas、Layer、Offscreen、Mipmap、CanvasPreview 等表。
 - 全分辨率笔尖有望通过直接解析这些明文页取得，尚未实现。
 
 ### Effector（压感等控制）
@@ -55,9 +55,21 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 | [2] | 标志位：16 = 笔压；128 = 随机；64 = 速度或倾斜（推断） |
 | [3] | 最小值（%） |
 
+- 常见组合：144 = 笔压 + 随机；208 = 笔压 + 随机 + 64。32 在样本中从未出现。
+- 色相/饱和度/明度变化的 Effector 默认就是 128，[6] = -100（范围下限）。
+- 92 字节版本在 [12] 之后附带曲线：`12, 2, 16, …, 1.0, 1.0`（double，两点直线）。
+
 ### 旋转
 
-`BrushRotationEffector`：3 为默认；+128 = 随机（此时 `BrushRotationRandomScale` 才生效）；+64 = 跟随线条方向（推断）。喷枪模式使用 `*InSpray` 系列列。
+`BrushRotationEffector`：3 为默认；+128 = 随机（此时 `BrushRotationRandomScale` 才生效）；+64 = 跟随线条方向（推断）。喷枪模式使用 `*InSpray` 系列列（`BrushRotationEffectorInSpray` 默认 1，129 = 随机）。
+
+### 其他映射用到的列
+
+- 多笔尖顺序：`BrushPatternOrderType` / `OrderType2`（3 = 随机）
+- 带状：`BrushRibbon=1`，通常伴随 `BrushVerticalThicknes=1`
+- 纸张纹理：`TextureDensity`（深度）、`TextureScale2`（缩放 %）、`TextureForPlot`（每笔尖应用）、`TextureReverseDensity`（反转）、`TextureBrightness`、`TextureContrast`
+- 颜色变化：`BrushChangePatternColor` + `BrushHueChange` / `BrushSaturationChange` / `BrushValueChange`
+- 尺寸单位：`BrushSizeUnit`（样本中均为 0 = 像素）
 
 ### 喷枪
 
@@ -86,12 +98,12 @@ VMAL: u32 3, u32 长度, rect(t,l,b,r), u32 56
 
 ```
 u32 长度
-u32 1, u32 mode(1 灰度/3 RGB), u16 h, u16 w
+u32 1, u32 mode(1 灰度/3 RGB/2 索引色，索引色在 UUID 后多 768 字节调色板), u16 h, u16 w
 Unicode 名称, u8 36 + UUID
 VMAL: u32 3, u32 长度, rect, u32 24, 26 个通道项，灰度只写 ch0
 ```
 
-与 .pat 文件中的单个图案相同，只是多了开头的长度和结尾的对齐。
+与 .pat 文件中的单个图案相同，只是多了开头的长度和结尾的对齐。.pat 文件头为 `"8BPT"`、u16 1、u32 图案数。
 
 ### desc：画笔预设
 

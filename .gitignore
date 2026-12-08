@@ -1,5 +1,10 @@
 *.sut
 *.abr
+*.pat
 __pycache__/
+*.pyc
+.venv/
+venv/
+samples/
 out/
 extract*/
