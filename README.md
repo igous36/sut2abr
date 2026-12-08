@@ -1,5 +1,10 @@
 # sut2abr
 
+[![license](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
+[![python](https://img.shields.io/badge/python-3.7%2B-blue)](requirements.txt)
+[![release](https://img.shields.io/badge/release-v0.1.0-orange)](../../releases)
+[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#用法)
+
 **SUT 转 ABR：把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）。**
 **Convert Clip Studio Paint brushes (.sut) to Photoshop brushes (.abr).**
 
@@ -7,11 +12,24 @@
 
 > 状态：原型。已用 22 支真实 CSP 笔刷测试，Photoshop 2027 可正常导入。
 
-## 用法
+## 下载即用（Windows）
+
+在 [Releases](../../releases) 下载 `sut2abr.exe`，不需要安装 Python。
+
+把 .sut 文件（可一次多选）或装有 .sut 的文件夹**拖到 `sut2abr.exe` 图标上**即可：
+
+- 每个 .sut 生成一个同名 .abr；拖入文件夹时，文件夹里的全部笔刷合成一个「文件夹名.abr」。
+- .abr 放在原文件旁边，重名时自动加 (2)、(3)，不会覆盖已有文件；原 .sut 不会被改动。
+- 在 Photoshop「画笔」面板菜单里选「导入画笔」载入。
+
+自行打包：`scripts\build_exe.bat`（PyInstaller，输出 `dist\sut2abr.exe`）。
+
+## 用法（命令行）
 
 ```
 pip install -r requirements.txt          # Pillow、numpy；Python 3.7+
 
+python sut2abr.py <file.sut | 文件夹> ...                  # 拖放模式，同上
 python sut2abr.py convert  <file.sut | 文件夹> <out.abr>   # 转换
 python sut2abr.py extract  <file.sut | 文件夹> <out_dir>   # 导出笔尖、纸张纹理 PNG 和参数 JSON
 python sut2abr.py inspect  <file.sut>                      # 查看表结构、原始参数和映射结果

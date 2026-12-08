@@ -3,6 +3,7 @@
 SUT → ABR 原型转换器（研究用）
 
 用法:
+  python sut2abr.py <file.sut|dir> ...                 拖放模式：每个 .sut 生成同名 .abr，文件夹合成一个 .abr
   python sut2abr.py inspect  <file.sut>                 打印表结构和 Variant 参数
   python sut2abr.py extract  <file.sut|dir> <out_dir>   提取笔尖 PNG 和参数 JSON
   python sut2abr.py convert  <file.sut|dir> <out.abr> [--tex-variants] [--thumb]   转换为 Photoshop ABR (v6.2)
@@ -17,6 +18,7 @@ from PIL import Image
 import c2f
 
 FULL_RES = True
+__version__ = "0.1.0"
 
 # ---------------------------------------------------------------- .sut 读取
 
@@ -443,6 +445,65 @@ def write_abr(brushes, out_path):
     with open(out_path, "wb") as f:
         f.write(data)
 
+def build_brushes(files):
+    """读取若干 .sut，返回 [(名称, 笔尖遮罩, 参数)]。"""
+    brushes = []
+    for f in files:
+        s = read_sut(f)
+        dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
+        dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
+        tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
+        extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
+                        (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
+        if not s["tips"]:
+            p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+            brushes.append((s["name"], None, p))
+            print(f"{os.path.basename(f)}: 无图像笔尖，转为圆形笔刷{extra}"); continue
+        for i, blob in enumerate(s["tip_blobs"]):
+            mask, src = material_mask(blob)
+            mask = crop_mask(mask)
+            p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+            nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
+            brushes.append((nm, mask, p))
+            print(f"{os.path.basename(f)}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
+    return brushes
+
+# ---------------------------------------------------------------- 拖放模式
+
+def unique_path(path):
+    """不覆盖已有文件：重名时加 (2)、(3)…"""
+    root, ext = os.path.splitext(path)
+    n = 2
+    while os.path.exists(path):
+        path = f"{root} ({n}){ext}"; n += 1
+    return path
+
+def drop(paths):
+    """把 .sut 文件或文件夹拖到 exe 上：每个 .sut 生成同名 .abr；文件夹合成一个「文件夹名.abr」，都放在原文件旁边。"""
+    print(f"sut2abr v{__version__}  SUT 转 ABR\n")
+    ok = fail = 0
+    for path in paths:
+        path = os.path.abspath(path)
+        try:
+            if os.path.isdir(path):
+                files = sut_files(path)
+                if not files:
+                    print(f"跳过：{path} 里没有 .sut 文件\n"); continue
+                out = os.path.join(os.path.dirname(path), os.path.basename(path.rstrip("\\/")) + ".abr")
+            elif path.lower().endswith(".sut"):
+                files, out = [path], os.path.splitext(path)[0] + ".abr"
+            else:
+                print(f"跳过：{os.path.basename(path)} 不是 .sut 文件\n"); continue
+            brushes = build_brushes(files)
+            out = unique_path(out)
+            write_abr(brushes, out)
+            print(f"完成：{out}（{len(brushes)} 个画笔）\n")
+            ok += 1
+        except Exception as e:
+            print(f"失败：{path}\n  {e!r}\n")
+            fail += 1
+    print(f"共生成 {ok} 个 ABR" + (f"，{fail} 个失败" if fail else "") + "。在 Photoshop「画笔」面板菜单里选「导入画笔」即可载入。")
+
 # ---------------------------------------------------------------- CLI
 
 def sut_files(arg):
@@ -450,9 +511,23 @@ def sut_files(arg):
         return sorted(os.path.join(arg, f) for f in os.listdir(arg) if f.lower().endswith(".sut"))
     return [arg]
 
+COMMANDS = ("inspect", "extract", "convert")
+
 def main():
+    frozen = getattr(sys, "frozen", False)          # PyInstaller 打包的 exe
+    if len(sys.argv) > 1 and sys.argv[1] not in COMMANDS and all(os.path.exists(a) for a in sys.argv[1:]):
+        drop(sys.argv[1:])
+        if frozen:
+            input("\n按回车键退出")
+        return
     if len(sys.argv) < 3:
-        print(__doc__); return
+        if frozen:
+            print(f"sut2abr v{__version__}  SUT 转 ABR\n\n把 .sut 文件或装有 .sut 的文件夹拖到 sut2abr.exe 图标上即可转换，"
+                  "生成的 .abr 放在原文件旁边。\n")
+            input("按回车键退出")
+        else:
+            print(__doc__)
+        return
     cmd = sys.argv[1]
     if cmd == "inspect":
         path = sys.argv[2]
@@ -481,25 +556,7 @@ def main():
         if "--thumb" in sys.argv:
             FULL_RES = False
         sys.argv = [a for a in sys.argv if a not in ("--tex-variants", "--thumb")]
-        brushes = []
-        for f in sut_files(sys.argv[2]):
-            s = read_sut(f)
-            dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
-            dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
-            tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
-            extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
-                            (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
-            if not s["tips"]:
-                p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-                brushes.append((s["name"], None, p))
-                print(f"{f}: 无图像笔尖，转为圆形笔刷{extra}"); continue
-            for i, blob in enumerate(s["tip_blobs"]):
-                mask, src = material_mask(blob)
-                mask = crop_mask(mask)
-                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-                nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
-                brushes.append((nm, mask, p))
-                print(f"{f}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
+        brushes = build_brushes(sut_files(sys.argv[2]))
         if variants:
             extra = []
             for nm, mask, p in brushes:

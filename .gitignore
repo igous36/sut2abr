@@ -8,3 +8,6 @@ venv/
 samples/
 out/
 extract*/
+build/
+dist/
+*.spec
