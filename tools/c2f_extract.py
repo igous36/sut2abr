@@ -32,6 +32,8 @@ def summarize(v):
     return v
 
 def main():
+    if len([a for a in sys.argv[1:] if not a.startswith("--")]) < 2 or "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__); return
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     verbose = "--verbose" in sys.argv
     force = None
