@@ -80,7 +80,7 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 `BrushRotationEffector`（喷枪用 `BrushRotationEffectorInSpray`，双重笔刷 `DualRotationEffector`）是整数，对应 CSP「方向 控制源设置」：
 上面四选一（无 / 压感笔方向 / 笔轴旋转 / 线的方向），下面单独的「随机」勾选框。
 
-- 16 压感笔方向 → PS 钢笔斜度；32 笔轴旋转 → PS 旋转（编号未找到，暂不写）；64 线的方向 → PS 方向（bVTy 6）；128 随机 → 角度抖动（`BrushRotationRandomScale`）。
+- 16 压感笔方向 → PS 钢笔斜度；32 笔轴旋转 → PS 旋转（bVTy 8）；64 线的方向 → PS 方向（bVTy 6）；128 随机 → 角度抖动（`BrushRotationRandomScale`）。
 - 低位 1、2 不影响选项（图形工具多为 1，普通笔刷多为 3）。
 - 喷枪粒子方向还出现过 256、512，选项更多，尚未确认。
 
@@ -132,7 +132,7 @@ VMAL: u32 3, u32 长度, rect, u32 24, 26 个通道项，灰度只写 ch0
 
 - 笔尖：`sampledBrush`（`sampledData` = samp 的 UUID）或 `computedBrush`
 - 动态项 `brVr`：`bVTy` 控制、`fStp`、`jitter`、`Mnm `
-- `bVTy`：0 关，1 渐隐，2 钢笔压力，3 钢笔斜度，4 光笔轮，5 初始方向，6 方向；7 无效（PS 2027 显示为「关」）。已用 tools/bvty_test.py 在 PS 2027 实测。Krita 映射表里的「5 旋转、7 方向」不对；「旋转」的编号待找。
+- `bVTy`：0 关，1 渐隐，2 钢笔压力，3 钢笔斜度，4 光笔轮，5 初始方向，6 方向，8 旋转；7、9–15 无效（PS 2027 显示为「关」）。已用 tools/bvty_test.py 在 PS 2027 实测。Krita 映射表里的「5 旋转、7 方向」不对。数位板不支持某种输入时，PS 会在该控制前显示 ⚠。
 - 纹理：`useTexture`、`TxtC`（每笔尖）、`interpretation`、`textureBlendMode`、`textureDepth`、`minimumDepth`、`textureDepthDynamics`、`Txtr`（`Ptrn`：`Nm `、`Idnt` = patt 的 UUID）、`textureScale`、`InvT`、`textureBrightness`、`textureContrast`
 - 纹理明暗：CSP 纸张纹理深色处着色，PS 纹理（正片叠底）白色处着色。写入图案时取 (255 − 亮度) × alpha，`InvT` 直接对应 `TextureReverseDensity`。已在 PS 2027 用网点笔刷验证。
 - `Cnt ` 为 double 类型

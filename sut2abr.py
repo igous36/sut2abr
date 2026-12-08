@@ -78,9 +78,9 @@ def effector(blob):
     a = struct.unpack(">%di" % (len(blob) // 4), bytes(blob[:len(blob) // 4 * 4]))
     return {"flags": a[2], "min": a[3], "rand_min": a[6] if len(a) > 6 else 100}
 
-# PS 角度控制 bVTy，PS 2027 实测：0 关 1 渐隐 2 钢笔压力 3 钢笔斜度 4 光笔轮 5 初始方向 6 方向，7 无效（显示为关）。
-# Krita 的映射表写的 5 旋转 / 6 初始方向 / 7 方向 是错的。「旋转」的编号尚未找到，暂不写（PS_ROTATION = 0）。
-PS_TILT, PS_ROTATION, PS_DIRECTION = 3, 0, 6
+# PS 角度控制 bVTy，PS 2027 实测：0 关 1 渐隐 2 钢笔压力 3 钢笔斜度 4 光笔轮 5 初始方向 6 方向 8 旋转，
+# 7、9–15 无效（显示为关）。Krita 映射表写的 5 旋转 / 6 初始方向 / 7 方向 不对。
+PS_TILT, PS_ROTATION, PS_DIRECTION = 3, 8, 6
 
 def angle_control(rot):
     """CSP「方向」的控制源是单选：16 压感笔方向、32 笔轴旋转、64 线的方向（128 随机单独勾选，低 2 位不影响）。"""
