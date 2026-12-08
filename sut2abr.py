@@ -67,12 +67,30 @@ def blob_paths(blob):
         found += [p for p in re.findall(r"\.:[^\x00-\x1f]*?\.layer", txt) if p not in found]
     return found
 
+PRESSURE, TILT, VELOCITY, RANDOM = 16, 32, 64, 128
+
 def effector(blob):
-    """*Effector BLOB：大端 int32 数组，[2]=标志位（16=笔压，128=随机），[3]=最小值%。"""
+    """*Effector BLOB：大端 int32 数组。[1]=界面上可勾选的输入，[2]=已勾选的输入
+    （16 笔压、32 倾斜、64 速度、128 随机），[3]=笔压最小值%，[6]=随机最小值%。
+    依据 22 个样本 + CSP 自带 854 个工具的统计（见 docs/FORMAT.md）。"""
     if not isinstance(blob, (bytes, bytearray)) or len(blob) < 16:
-        return {"flags": 0, "min": 0}
+        return {"flags": 0, "min": 0, "rand_min": 100}
     a = struct.unpack(">%di" % (len(blob) // 4), bytes(blob[:len(blob) // 4 * 4]))
-    return {"flags": a[2], "min": a[3]}
+    return {"flags": a[2], "min": a[3], "rand_min": a[6] if len(a) > 6 else 100}
+
+def control(eff):
+    """PS 每项只能选一种控制：笔压优先，其次倾斜（钢笔斜度）。速度在 PS 里没有对应，丢弃。"""
+    if eff["flags"] & PRESSURE:
+        return 2
+    if eff["flags"] & TILT:
+        return 3
+    return 0
+
+def jitter(eff):
+    """CSP 随机：在 最小值..100% 之间随机 → PS 抖动 = 100 − 最小值。"""
+    if not eff["flags"] & RANDOM:
+        return 0.0
+    return float(100 - max(0, min(100, eff["rand_min"])))
 
 def read_sut(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -182,10 +200,10 @@ def map_params(v, tip_w=0, tip_h=0):
         "roundness": float(v.get("BrushThickness", 100)),
         "spacing": float(max(1, min(1000, round(v.get("BrushInterval", 25))))),
         "flipX": bool(v.get("BrushPatternReverseHorizontal", 0)), "flipY": bool(v.get("BrushPatternReverseVertical", 0)),
-        "size_control": 2 if size_eff["flags"] & 16 else 0,
-        "min_diameter": float(size_eff["min"]) if size_eff["flags"] & 16 else 0.0,
-        "opacity_control": 2 if op_eff["flags"] & 16 else 0,
-        "flow_control": 2 if flow_eff["flags"] & 16 else 0,
+        "size_control": control(size_eff), "size_jitter": jitter(size_eff),
+        "min_diameter": float(size_eff["min"]) if size_eff["flags"] & PRESSURE else 0.0,
+        "opacity_control": control(op_eff), "opacity_jitter": jitter(op_eff),
+        "flow_control": control(flow_eff), "flow_jitter": jitter(flow_eff),
         "angle_jitter": float(v.get("BrushRotationRandomInSpray" if spray else "BrushRotationRandomScale", 0))
                         if rot_eff & 128 else 0.0,
         "scatter": spray,
@@ -325,11 +343,11 @@ def preset_desc(name, sample_id, p):
         ("flipX", B(p["flipX"])), ("flipY", B(p["flipY"])), ("sampledData", T(sample_id))])
     items = [
         ("Nm  ", T(name)), ("Brsh", tip),
-        ("useTipDynamics", B(p["size_control"] or p["angle_jitter"] > 0 or p["angle_control"])),
+        ("useTipDynamics", B(p["size_control"] or p["size_jitter"] > 0 or p["angle_jitter"] > 0 or p["angle_control"])),
         ("flipX", B(False)), ("flipY", B(False)),
         ("minimumDiameter", U("#Prc", p["min_diameter"])), ("minimumRoundness", U("#Prc", 25.0)),
         ("tiltScale", U("#Prc", 200.0)),
-        ("szVr", brVr(p["size_control"])),
+        ("szVr", brVr(p["size_control"], p["size_jitter"])),
         ("angleDynamics", brVr(p["angle_control"], p["angle_jitter"])),
         ("roundnessDynamics", brVr()),
         ("useScatter", B(p["scatter"])),
@@ -355,8 +373,8 @@ def preset_desc(name, sample_id, p):
     else:
         items += [("useTexture", B(False))]
     items += [
-        ("usePaintDynamics", B(p["opacity_control"] > 0 or p["flow_control"] > 0)),
-        ("prVr", brVr(p["flow_control"])), ("opVr", brVr(p["opacity_control"])),
+        ("usePaintDynamics", B(p["opacity_control"] > 0 or p["flow_control"] > 0 or p["opacity_jitter"] > 0 or p["flow_jitter"] > 0)),
+        ("prVr", brVr(p["flow_control"], p["flow_jitter"])), ("opVr", brVr(p["opacity_control"], p["opacity_jitter"])),
         ("useColorDynamics", B(p["color_dynamics"])),
     ]
     if p["color_dynamics"]:
