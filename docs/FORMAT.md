@@ -57,20 +57,32 @@ icedata/layerData.xml      systemtag：BrushPattern（笔尖）或 PaperTexture�
 
 ### Effector（压感等控制）
 
-`*Effector` 列是大端 int32 数组，48 字节；带压感曲线时为 92 字节，后接曲线点。
+`*Effector` 列是大端 int32 数组。依据 22 个样本 + CSP 自带 854 个工具设置的统计，并对照 CSP「控制源设置」弹窗确认。
 
 | 下标 | 含义 |
 | --- | --- |
-| [2] | 标志位：16 = 笔压；128 = 随机；64 = 速度或倾斜（推断） |
-| [3] | 最小值（%） |
+| [0] | 头部字节数：48 / 44 / 40（旧版本少末尾字段） |
+| [1] | 界面上可勾选的输入（常见 240 = 16+32+64+128；混色类 496 多一个 256，从未被勾选） |
+| [2] | 已勾选的输入：16 笔压、32 倾斜、64 速度、128 随机（与弹窗从上到下的顺序一致） |
+| [3] | 笔压最小值（%） |
+| [4] | 倾斜最小值（%） |
+| [5] | 速度最小值（%） |
+| [6] | 随机最小值（%）；色相/饱和度/明度默认 128 且 [6] = -100 |
+| [8] [9] [11] | 笔压 / 倾斜 / 速度曲线的字节数（44 = 默认两点直线） |
+| [10] | 倾斜最大值（%，可超过 100） |
 
-- 常见组合：144 = 笔压 + 随机；208 = 笔压 + 随机 + 64。32 在样本中从未出现。
-- 色相/饱和度/明度变化的 Effector 默认就是 128，[6] = -100（范围下限）。
-- 92 字节版本在 [12] 之后附带曲线：`12, 2, 16, …, 1.0, 1.0`（double，两点直线）。
+曲线按 笔压 → 倾斜 → 速度 的顺序接在头部后面，每条为 12 字节头、点数、16，再接 (x, y) double 点对。
 
-### 旋转
+转换：PS 每项只能选一种控制，笔压优先，其次倾斜（钢笔斜度）；随机 → 抖动 = 100 − 随机最小值；速度无对应，丢弃。
 
-`BrushRotationEffector`：3 为默认；+128 = 随机（此时 `BrushRotationRandomScale` 才生效）；+64 = 跟随线条方向（推断）。喷枪模式使用 `*InSpray` 系列列（`BrushRotationEffectorInSpray` 默认 1，129 = 随机）。
+### 旋转（方向）
+
+`BrushRotationEffector`（喷枪用 `BrushRotationEffectorInSpray`，双重笔刷 `DualRotationEffector`）是整数，对应 CSP「方向 控制源设置」：
+上面四选一（无 / 压感笔方向 / 笔轴旋转 / 线的方向），下面单独的「随机」勾选框。
+
+- 16 压感笔方向 → PS 钢笔斜度；32 笔轴旋转 → PS 旋转（编号未找到，暂不写）；64 线的方向 → PS 方向（bVTy 6）；128 随机 → 角度抖动（`BrushRotationRandomScale`）。
+- 低位 1、2 不影响选项（图形工具多为 1，普通笔刷多为 3）。
+- 喷枪粒子方向还出现过 256、512，选项更多，尚未确认。
 
 ### 其他映射用到的列
 
@@ -120,7 +132,7 @@ VMAL: u32 3, u32 长度, rect, u32 24, 26 个通道项，灰度只写 ch0
 
 - 笔尖：`sampledBrush`（`sampledData` = samp 的 UUID）或 `computedBrush`
 - 动态项 `brVr`：`bVTy` 控制、`fStp`、`jitter`、`Mnm `
-- `bVTy`：0 关，1 渐隐，2 钢笔压力，3 钢笔斜度，5 初始方向，6 方向（依据 PS 自带笔刷名称推断）
+- `bVTy`：0 关，1 渐隐，2 钢笔压力，3 钢笔斜度，4 光笔轮，5 初始方向，6 方向；7 无效（PS 2027 显示为「关」）。已用 tools/bvty_test.py 在 PS 2027 实测。Krita 映射表里的「5 旋转、7 方向」不对；「旋转」的编号待找。
 - 纹理：`useTexture`、`TxtC`（每笔尖）、`interpretation`、`textureBlendMode`、`textureDepth`、`minimumDepth`、`textureDepthDynamics`、`Txtr`（`Ptrn`：`Nm `、`Idnt` = patt 的 UUID）、`textureScale`、`InvT`、`textureBrightness`、`textureContrast`
 - 纹理明暗：CSP 纸张纹理深色处着色，PS 纹理（正片叠底）白色处着色。写入图案时取 (255 − 亮度) × alpha，`InvT` 直接对应 `TextureReverseDensity`。已在 PS 2027 用网点笔刷验证。
 - `Cnt ` 为 double 类型
