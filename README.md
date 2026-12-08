@@ -61,11 +61,11 @@ python sut2abr.py inspect  <file.sut>                      # 查看表结构、�
 - `c2f.py`：解析 C2F 容器，取出全分辨率笔尖和纹理
 - `tools/abrprobe.py`：打印任意 ABR 的区块、图案和描述符，用于对照 Photoshop 原生文件
 - `tools/abrprobe2.py`：列出 ABR 中全部图案、带纹理预设和角度控制，并核对纹理引用
-- `tools/abrverify.py`：校验 sut2abr 生成的 ABR（图案可解码、纹理 ID 均能对应）
+- `tools/abrverify.py`：校验 sut2abr 生成的 ABR
 - `tools/scan_sut.py`：批量扫描 .sut 的特征，输出 JSON
-- `tools/c2f_probe.py`：查看素材包中 .layer（C2F 容器）的分块结构
-- `tools/c2f_extract.py`：列出 C2F 里的页和表，并把所有图像存成 PNG（调试用）
-- `docs/FORMAT.md`：.sut 与 ABR 的格式笔记
+- `tools/c2f_probe.py`：查看素材包中 .layer 的分块结构
+- `tools/c2f_extract.py`：列出 C2F 里的页和表，并把所有图像存成 PNG
+- `docs/FORMAT.md`：.sut 与 .abr 的格式笔记
 
 仓库不包含任何 .sut / .abr 笔刷文件，笔刷版权归原作者所有。
 
