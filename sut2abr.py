@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+"""
+sut2abr：把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）
 
 用法:
   python sut2abr.py <file.sut|dir> ...                 拖放模式：每个 .sut 生成同名 .abr，文件夹合成一个 .abr
