@@ -10,7 +10,7 @@
 
 ## 如何使用
 
-在 [Releases](../../releases) 下载对应平台的文件，不需要安装 Python。
+在 [Releases](../../releases) 下载对应平台的文件。
 
 | 平台 | 文件 |
 | --- | --- |
@@ -27,7 +27,7 @@
 ./sut2abr 笔刷.sut          # 也可以传多个文件或文件夹
 ```
 
-macOS 首次运行会被系统拦截，先执行一次 `xattr -d com.apple.quarantine sut2abr`。
+macOS 首次运行会被系统拦截，需要先执行一次 `xattr -d com.apple.quarantine sut2abr`。
 
 - 每个 .sut 会生成一个同名 .abr；传入文件夹时，文件夹里的全部笔刷会合并为一个「文件夹名.abr」。
 - 在 Photoshop「画笔」面板菜单里选「导入画笔」载入。
@@ -45,7 +45,7 @@ python sut2abr.py extract  <file.sut | 文件夹> <out_dir>   # 导出笔尖、�
 python sut2abr.py inspect  <file.sut>                      # 查看表结构、原始参数和映射结果
 ```
 
-`convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」版本，用于对照纹理的明暗方向。
+`convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」的版本，用于对照纹理的明暗方向。
 
 ## 转换内容
 
