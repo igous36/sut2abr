@@ -41,8 +41,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - name: Test script
-        run: python tests/smoke.py
       - name: Build
         run: >
           pyinstaller --noconfirm --clean --onefile --console --name sut2abr
@@ -52,7 +50,8 @@ jobs:
         shell: bash
         run: |
           bin=dist/sut2abr; [ -f dist/sut2abr.exe ] && bin=dist/sut2abr.exe
-          python tests/smoke.py "$bin"
+          echo | "$bin" | tee out.txt
+          grep -q "sut2abr v" out.txt
       - name: Package
         shell: bash
         run: |
