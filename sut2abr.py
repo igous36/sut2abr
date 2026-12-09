@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""
-SUT → ABR 原型转换器（研究用）
 
 用法:
   python sut2abr.py <file.sut|dir> ...                 拖放模式：每个 .sut 生成同名 .abr，文件夹合成一个 .abr
   python sut2abr.py inspect  <file.sut>                 打印表结构和 Variant 参数
   python sut2abr.py extract  <file.sut|dir> <out_dir>   提取笔尖 PNG 和参数 JSON
   python sut2abr.py convert  <file.sut|dir> <out.abr> [--tex-variants] [--thumb]   转换为 Photoshop ABR (v6.2)
-
-笔尖和纹理默认从 C2F 容器里取原图（c2f.py），取不到时退回约 300px 的缩略图；--thumb 强制用缩略图。
 
 依赖: Python 3.7+, Pillow, numpy
 """
@@ -41,9 +37,6 @@ def _jsonable(v):
     return v
 
 def png_from_blob(blob):
-    """MaterialFile.FileData 是 tar 包（catalog.zip / info.zip / data/*.layer /
-    thumbnail/thumbnail.png / icedata/layerData.xml）。原始笔尖在 .layer（C2F 格式，未解码），
-    这里取 thumbnail/thumbnail.png（约 300px）作为笔尖。"""
     import tarfile
     try:
         with tarfile.open(fileobj=io.BytesIO(blob)) as tf:
@@ -59,7 +52,6 @@ def png_from_blob(blob):
     return bytes(blob[start:end + 8])
 
 def blob_paths(blob):
-    """从 BrushPatternImageArray / TextureImage 里取出 UTF-16LE 的素材路径。"""
     if not blob:
         return []
     import re
@@ -72,20 +64,14 @@ def blob_paths(blob):
 PRESSURE, TILT, VELOCITY, RANDOM = 16, 32, 64, 128
 
 def effector(blob):
-    """*Effector BLOB：大端 int32 数组。[1]=界面上可勾选的输入，[2]=已勾选的输入
-    （16 笔压、32 倾斜、64 速度、128 随机），[3]=笔压最小值%，[6]=随机最小值%。
-    依据 22 个样本 + CSP 自带 854 个工具的统计（见 docs/FORMAT.md）。"""
     if not isinstance(blob, (bytes, bytearray)) or len(blob) < 16:
         return {"flags": 0, "min": 0, "rand_min": 100}
     a = struct.unpack(">%di" % (len(blob) // 4), bytes(blob[:len(blob) // 4 * 4]))
     return {"flags": a[2], "min": a[3], "rand_min": a[6] if len(a) > 6 else 100}
 
-# PS 角度控制 bVTy，PS 2027 实测：0 关 1 渐隐 2 钢笔压力 3 钢笔斜度 4 光笔轮 5 初始方向 6 方向 8 旋转，
-# 7、9–15 无效（显示为关）。Krita 映射表写的 5 旋转 / 6 初始方向 / 7 方向 不对。
 PS_TILT, PS_ROTATION, PS_DIRECTION = 3, 8, 6
 
 def angle_control(rot):
-    """CSP「方向」的控制源是单选：16 压感笔方向、32 笔轴旋转、64 线的方向（128 随机单独勾选，低 2 位不影响）。"""
     if rot & 64:
         return PS_DIRECTION
     if rot & 32:
@@ -95,7 +81,6 @@ def angle_control(rot):
     return 0
 
 def control(eff):
-    """PS 每项只能选一种控制：笔压优先，其次倾斜（钢笔斜度）。速度在 PS 里没有对应，丢弃。"""
     if eff["flags"] & PRESSURE:
         return 2
     if eff["flags"] & TILT:
@@ -103,7 +88,6 @@ def control(eff):
     return 0
 
 def jitter(eff):
-    """CSP 随机：在 最小值..100% 之间随机 → PS 抖动 = 100 − 最小值。"""
     if not eff["flags"] & RANDOM:
         return 0.0
     return float(100 - max(0, min(100, eff["rand_min"])))
@@ -123,7 +107,7 @@ def read_sut(path):
             for opath, blob in con.execute("SELECT OriginalPath, FileData FROM MaterialFile"):
                 materials[opath] = blob
         except sqlite3.OperationalError:
-            pass  # 没有 MaterialFile 表 = 圆形笔尖等纯参数笔刷
+            pass
         def mats(col):
             return [materials[p] for p in blob_paths(variant.get(col)) if p in materials]
         tip_blobs = mats("BrushPatternImageArray") if variant.get("BrushUsePatternImage") else []
@@ -140,7 +124,6 @@ def read_sut(path):
         con.close()
 
 def tip_to_mask(png_bytes):
-    """CSP 笔尖是黑色图案（可带透明度）；ABR 采样数据 255 = 完全着色。"""
     im = Image.open(io.BytesIO(png_bytes))
     rgba = np.asarray(im.convert("RGBA"), dtype=np.float32)
     lum = rgba[..., 0] * 0.299 + rgba[..., 1] * 0.587 + rgba[..., 2] * 0.114
@@ -160,15 +143,14 @@ def layer_from_blob(blob):
     return None
 
 def material_mask(blob):
-    """素材 → 墨量图（uint8，255 = 完全着色）和来源。先取 C2F 原图，失败再用缩略图。"""
     if FULL_RES:
         try:
             layer = layer_from_blob(blob)
             m = c2f.full_res_mask(layer) if layer else None
             if m is not None:
                 return m, "原图"
-        except Exception as e:              # 原图解析失败不影响转换
-            print(f"  原图解析失败，改用缩略图: {e!r}")
+        except Exception as e:
+            print(f"  原图解析失败，改为使用缩略图: {e!r}")
     png = png_from_blob(blob)
     return (tip_to_mask(png), "缩略图") if png else (None, None)
 
@@ -180,10 +162,6 @@ def crop_mask(mask):
 
 # ---------------------------------------------------------------- 参数映射
 
-# CSP 双重笔刷「应用方法」→ PS 双重画笔模式。CSP 的枚举就是下拉菜单顺序（从 0 起），
-# 已用 T4/T6 魔法（8 颜色减淡）和 W18 抽纹（11 实色混合）核对。
-# PS 只有 正片叠底/变暗/叠加/颜色减淡/颜色加深/线性加深/实色混合/线性高度 八种，
-# 其余模式取最接近的一种（标 ≈）。
 DUAL_BLEND = {
     0: "Mltp",          # 正常 ≈ 正片叠底
     1: "Mltp",          # 正片叠底
@@ -201,13 +179,12 @@ DUAL_BLEND = {
 }
 
 def map_params(v, tip_w=0, tip_h=0):
-    """CSP Variant → PS 画笔参数。依据 2026-12-08 三个真实 .sut 校准。"""
     spray = v.get("BrushUseSpray", 0) > 0
     size_eff = effector(v.get("BrushSizeEffector"))
     op_eff = effector(v.get("BrushOpacityEffector"))
     flow_eff = effector(v.get("BrushFlowEffector"))
-    size = v.get("BrushSize", max(tip_w, tip_h) or 10)          # 喷枪模式下 BrushSize 是粒子大小
-    spray_size = v.get("BrushSpraySize", size)                     # 喷洒范围
+    size = v.get("BrushSize", max(tip_w, tip_h) or 10)
+    spray_size = v.get("BrushSpraySize", size)
     rot_eff = v.get("BrushRotationEffectorInSpray" if spray else "BrushRotationEffector", 0) or 0
     p = {
         "diameter": float(max(1, min(5000, round(size, 1)))),
@@ -230,7 +207,6 @@ def map_params(v, tip_w=0, tip_h=0):
         "sat_jitter": float(v.get("BrushSaturationChange", 0)),
         "bri_jitter": float(v.get("BrushValueChange", 0)),
         "angle_control": angle_control(rot_eff),
-        # 纸张纹理（CSP 纹理 → PS 纹理）
         "texture": bool(v.get("TextureImage")),
         "tex_each_tip": bool(v.get("TextureForPlot", 0)),
         "tex_depth": float(max(0, min(100, v.get("TextureDensity", 100)))),
@@ -255,7 +231,7 @@ def map_params(v, tip_w=0, tip_h=0):
             "count": int(max(1, min(16, v.get("DualSprayDensity", 1)))) if d_spray else 1,
         }
     if v.get("BrushRibbon", 0):
-        # 带状：ABR 无对应功能。近似为笔尖长边沿笔画方向、首尾相接盖章
+        # 带状：近似为笔尖长边沿笔画方向首尾相接盖章
         p["angle_control"] = PS_DIRECTION
         p["angle"] = round(((p["angle"] + 90 + 180) % 360) - 180, 2)
         p["angle_jitter"] = 0.0
@@ -271,9 +247,9 @@ def packbits_row(row):
         j = i
         while j + 1 < n and row[j + 1] == row[i] and j - i < 127:
             j += 1
-        if j > i:                                   # 重复段
+        if j > i:
             out.append((257 - (j - i + 1)) & 0xFF); out.append(row[i]); i = j + 1
-        else:                                       # 字面段
+        else:
             j = i
             while j < n and j - i < 128 and not (j + 2 < n and row[j] == row[j + 1] == row[j + 2]):
                 j += 1
@@ -285,7 +261,6 @@ def encode_rle(mask):
     return struct.pack(f">{len(rows)}H", *[len(r) for r in rows]) + b"".join(rows)
 
 def sample_block(brush_id, mask):
-    """完全照 Photoshop 6.2 的 VMAL 布局：56 通道，只写第 55 号（Krita 读取时硬编码跳 264 字节）。"""
     h, w = mask.shape
     top, left, bottom, right = 0, 0, h, w
     data = encode_rle(mask)
@@ -304,7 +279,7 @@ def sample_block(brush_id, mask):
     return struct.pack(">I", len(sample)) + sample + b"\0" * (-len(sample) % 4)
 
 # 描述符编码
-def k(key):                      # 4 字符键用 charID（长度 0），否则 stringID
+def k(key):
     b = key.encode("ascii")
     return struct.pack(">I", 0) + b if len(b) == 4 else struct.pack(">I", len(b)) + b
 def ustr(s):
@@ -333,7 +308,6 @@ def tip_desc(name, sample_id, d):
         ("flipX", B(False)), ("flipY", B(False)), ("sampledData", T(sample_id))])
 
 def dual_desc(p):
-    """双重画笔（照 PS 自带 Legacy Brushes.abr 的结构）。"""
     d = p.get("dual")
     if not d:
         return O("dualBrush", [("useDualBrush", B(False))])
@@ -347,7 +321,7 @@ def dual_desc(p):
     ])
 
 def preset_desc(name, sample_id, p):
-    if sample_id is None:      # 无图像笔尖 → PS 计算型圆笔刷
+    if sample_id is None:
         tip = O("computedBrush", [
             ("Dmtr", U("#Pxl", p["diameter"])), ("Hrdn", U("#Prc", p["hardness"])), ("Angl", U("#Ang", p["angle"])),
             ("Rndn", U("#Prc", p["roundness"])), ("Spcn", U("#Prc", p["spacing"])), ("Intr", B(True)),
@@ -400,7 +374,6 @@ def preset_desc(name, sample_id, p):
     return O("brushPreset", items)
 
 def pattern_block(pid, name, gray):
-    """patt 段中的一个图案：灰度（mode 1），VMAL 24 通道，只写 ch0（照 PS 自带 Legacy Brushes.abr）。"""
     h, w = gray.shape
     data = encode_rle(gray); comp = 1
     if len(data) >= gray.size:
@@ -414,13 +387,10 @@ def pattern_block(pid, name, gray):
     body = struct.pack(">IIHH", 1, 1, h, w) + ustr(name) + bytes([len(bid)]) + bid + vmal
     return struct.pack(">I", len(body)) + body + b"\0" * (-len(body) % 4)
 
-# CSP 纸张纹理：深色处着色。PS 纹理（正片叠底）：白色处着色。所以写入的图案 = 墨量图（material_mask）。
-
 def section(sub, body):
     return b"8BIM" + sub + struct.pack(">I", len(body)) + body + b"\0" * (-len(body) % 4)
 
 def write_abr(brushes, out_path):
-    """brushes: [(name, mask uint8 HxW, params)]；params["_texture"]（墨量图）存在时写入图案"""
     samples, presets, patts, seen = b"", [], b"", {}
     for name, mask, p in brushes:
         tex = p.pop("_texture", None)
@@ -446,7 +416,6 @@ def write_abr(brushes, out_path):
         f.write(data)
 
 def build_brushes(files):
-    """读取若干 .sut，返回 [(名称, 笔尖遮罩, 参数)]。"""
     brushes = []
     for f in files:
         s = read_sut(f)
@@ -458,7 +427,7 @@ def build_brushes(files):
         if not s["tips"]:
             p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
             brushes.append((s["name"], None, p))
-            print(f"{os.path.basename(f)}: 无图像笔尖，转为圆形笔刷{extra}"); continue
+            print(f"{os.path.basename(f)}: 无图像笔尖，转换为圆形笔刷{extra}"); continue
         for i, blob in enumerate(s["tip_blobs"]):
             mask, src = material_mask(blob)
             mask = crop_mask(mask)
@@ -471,7 +440,6 @@ def build_brushes(files):
 # ---------------------------------------------------------------- 拖放模式
 
 def unique_path(path):
-    """不覆盖已有文件：重名时加 (2)、(3)…"""
     root, ext = os.path.splitext(path)
     n = 2
     while os.path.exists(path):
@@ -479,7 +447,6 @@ def unique_path(path):
     return path
 
 def drop(paths):
-    """把 .sut 文件或文件夹拖到 exe 上：每个 .sut 生成同名 .abr；文件夹合成一个「文件夹名.abr」，都放在原文件旁边。"""
     print(f"sut2abr v{__version__}  SUT 转 ABR\n")
     ok = fail = 0
     for path in paths:
@@ -502,7 +469,7 @@ def drop(paths):
         except Exception as e:
             print(f"失败：{path}\n  {e!r}\n")
             fail += 1
-    print(f"共生成 {ok} 个 ABR" + (f"，{fail} 个失败" if fail else "") + "。在 Photoshop「画笔」面板菜单里选「导入画笔」即可载入。")
+    print(f"共生成 {ok} 个 ABR" + (f"，{fail} 个失败" if fail else "") + "。")
 
 # ---------------------------------------------------------------- CLI
 
@@ -514,10 +481,10 @@ def sut_files(arg):
 COMMANDS = ("inspect", "extract", "convert")
 
 def main():
-    for stream in (sys.stdout, sys.stderr):          # 输出到管道时统一用 UTF-8，避免中文编码错误
+    for stream in (sys.stdout, sys.stderr):
         if stream and hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="replace")
-    frozen = getattr(sys, "frozen", False)          # PyInstaller 打包的 exe
+    frozen = getattr(sys, "frozen", False)
     if len(sys.argv) > 1 and sys.argv[1] not in COMMANDS and all(os.path.exists(a) for a in sys.argv[1:]):
         drop(sys.argv[1:])
         if frozen:
@@ -525,8 +492,7 @@ def main():
         return
     if len(sys.argv) < 3:
         if frozen:
-            print(f"sut2abr v{__version__}  SUT 转 ABR\n\n把 .sut 文件或装有 .sut 的文件夹拖到 sut2abr.exe 图标上即可转换，"
-                  "生成的 .abr 放在原文件旁边。\n")
+            print(f"sut2abr v{__version__}  SUT 转 ABR\n\n把 .sut 文件或装有 .sut 的文件夹拖到 sut2abr.exe 图标上即可转换。")
             input("按回车键退出")
         else:
             print(__doc__)
@@ -546,7 +512,7 @@ def main():
             for i, png in enumerate(s["tips"]):
                 open(os.path.join(out, f"{base}_{i:02d}.png"), "wb").write(png)
                 m, src = material_mask(s["tip_blobs"][i])
-                if src == "原图":                          # 原图墨量存成白底黑图，方便查看
+                if src == "原图":
                     Image.fromarray(255 - m).save(os.path.join(out, f"{base}_{i:02d}_full_{m.shape[1]}x{m.shape[0]}.png"))
             if s["texture_png"]:
                 open(os.path.join(out, f"{base}_texture.png"), "wb").write(s["texture_png"])
@@ -555,7 +521,7 @@ def main():
             print(f"{f}: {len(s['tips'])} 个笔尖")
     elif cmd == "convert":
         global FULL_RES
-        variants = "--tex-variants" in sys.argv          # 带纹理的笔额外输出一支纹理反相版，用于确认明暗方向
+        variants = "--tex-variants" in sys.argv
         if "--thumb" in sys.argv:
             FULL_RES = False
         sys.argv = [a for a in sys.argv if a not in ("--tex-variants", "--thumb")]
