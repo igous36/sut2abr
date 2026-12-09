@@ -26,6 +26,8 @@ jobs:
           - os: ubuntu-22.04
             name: sut2abr-linux-x64
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
