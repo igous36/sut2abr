@@ -2,22 +2,37 @@
 
 [![license](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.7%2B-blue)](requirements.txt)
-[![release](https://img.shields.io/badge/release-v0.1.0-orange)](../../releases)
+[![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&color=orange)](../../releases)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#用法)
 
 **把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）。**
 **Convert Clip Studio Paint brushes (.sut) to Photoshop brushes (.abr).**
 
-## 如何使用（Windows）
+## 如何使用
 
-在 [Releases](../../releases) 下载 `sut2abr.exe`
+在 [Releases](../../releases) 下载对应平台的文件，不需要安装 Python。
 
-把 .sut 文件或装有 .sut 的文件夹**拖放到 `sut2abr.exe` 图标上**即可：
+| 平台 | 文件 |
+| --- | --- |
+| Windows | `sut2abr.exe` |
+| macOS（Apple 芯片） | `sut2abr-macos-arm64.tar.gz` |
+| macOS（Intel） | `sut2abr-macos-x64.tar.gz` |
+| Linux | `sut2abr-linux-x64.tar.gz` |
 
-- 每个 .sut 会生成一个同名 .abr；拖入文件夹时，文件夹里的全部笔刷会合并为一个「文件夹名.abr」。
+**Windows**：把 .sut 文件或装有 .sut 的文件夹**拖放到 `sut2abr.exe` 图标上**即可。
+
+**macOS / Linux**：解压后在终端运行：
+
+```
+./sut2abr 笔刷.sut          # 也可以传多个文件或文件夹
+```
+
+macOS 首次运行会被系统拦截，先执行一次 `xattr -d com.apple.quarantine sut2abr`。
+
+- 每个 .sut 会生成一个同名 .abr；传入文件夹时，文件夹里的全部笔刷会合并为一个「文件夹名.abr」。
 - 在 Photoshop「画笔」面板菜单里选「导入画笔」载入。
 
-自行打包：`scripts\build_exe.bat`（PyInstaller，输出 `dist\sut2abr.exe`）。
+自行打包：`scripts\build_exe.bat`（Windows），或参考 `.github/workflows/build.yml`。
 
 ## 用法（命令行）
 
