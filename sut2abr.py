@@ -18,7 +18,7 @@ from PIL import Image
 import c2f
 
 FULL_RES = True
-__version__ = "0.1.1"
+__version__ = "0.1.0"
 
 # ---------------------------------------------------------------- .sut 读取
 
