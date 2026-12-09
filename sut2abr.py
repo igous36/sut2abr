@@ -18,7 +18,7 @@ from PIL import Image
 import c2f
 
 FULL_RES = True
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 # ---------------------------------------------------------------- .sut 读取
 
@@ -514,6 +514,9 @@ def sut_files(arg):
 COMMANDS = ("inspect", "extract", "convert")
 
 def main():
+    for stream in (sys.stdout, sys.stderr):          # 输出到管道时统一用 UTF-8，避免中文编码错误
+        if stream and hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
     frozen = getattr(sys, "frozen", False)          # PyInstaller 打包的 exe
     if len(sys.argv) > 1 and sys.argv[1] not in COMMANDS and all(os.path.exists(a) for a in sys.argv[1:]):
         drop(sys.argv[1:])

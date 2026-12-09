@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            name: sut2abr.exe
+          - os: macos-15
+            name: sut2abr-macos-arm64
+          - os: macos-15-intel
+            name: sut2abr-macos-x64
+          - os: ubuntu-22.04
+            name: sut2abr-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Test script
+        run: python tests/smoke.py
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --clean --onefile --console --name sut2abr
+          --exclude-module tkinter --exclude-module unittest --exclude-module pydoc
+          sut2abr.py
+      - name: Test binary
+        shell: bash
+        run: |
+          bin=dist/sut2abr; [ -f dist/sut2abr.exe ] && bin=dist/sut2abr.exe
+          python tests/smoke.py "$bin"
+      - name: Package
+        shell: bash
+        run: |
+          mkdir out
+          if [ -f dist/sut2abr.exe ]; then cp dist/sut2abr.exe out/${{ matrix.name }}
+          else tar -czf out/${{ matrix.name }}.tar.gz -C dist sut2abr; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: gh release upload "${{ github.event.release.tag_name }}" out/* --clobber --repo "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
