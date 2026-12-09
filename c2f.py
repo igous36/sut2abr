@@ -1,13 +1,6 @@
 """
-C2F 容器（.sut 素材里的 data/*.layer）解析：跳过加密头，直接读明文 SQLite 页，解出全分辨率图像。
+C2F 容器（.sut 素材里的 data/*.layer）解析：跳过加密头，读明文 SQLite 页，解出全分辨率图像。
 
-实测（用户样本，2026-12-08）：
-- C2F = "\\x89C2F\\r\\n\\x1a\\n" + HEAD + 多个 dATA 块 + TAIL；块长为小端 u32，块尾 4 字节（推断为 CRC）。
-- 第一块（flag 01 00）加密，对应数据库前 5120 字节；其余块（flag 00 00）是明文，从数据库偏移 5120 起。
-- 页大小因文件而异（见过 1024 和 4096）。明文前补 5120 % P 字节即可按页对齐，起始页号 = 5120 // P + 1。
-- 图像在某个表（Offscreen）的一行里：Attribute（"Parameter" 头，宽高和 256x256 分块网格）+ BlockData
-  （同 .clip 的分块流，zlib）。表定义可能落在加密区，所以这里不依赖 schema，逐页扫描找这种行。
-- 同一个文件里有多张图（mipmap、空白预览）；取有内容的最大一张就是原图。
 """
 import io, os, re, sqlite3, struct, sys, tarfile, zlib
 
@@ -15,7 +8,6 @@ import io, os, re, sqlite3, struct, sys, tarfile, zlib
 # ------------------------------------------------------------------ C2F 容器
 
 def c2f_chunks(data):
-    """返回 [(offset, flag, payload)]。长度为小端 u32。"""
     assert data[:8] == b"\x89C2F\r\n\x1a\n", data[:8]
     p = 8
     out = []
@@ -31,7 +23,7 @@ def c2f_chunks(data):
             raise ValueError(f"unknown tag {tag!r} at {p}")
         payload = data[p + 8:p + 8 + ln]
         out.append((p, payload[:2], payload[2:]))
-        p += 8 + ln + 4                      # 末尾 4 字节（推断为 CRC）
+        p += 8 + ln + 4
     return out
 
 # ------------------------------------------------------------------ SQLite 页解析
@@ -58,7 +50,6 @@ class Pages:
         return self.blob[i * self.size:(i + 1) * self.size]
 
 def cell_payload(pages, page, p, total):
-    """按 SQLite 规则取出 payload（含溢出页）。"""
     U = pages.size
     X = U - 35
     if total <= X:
@@ -102,7 +93,6 @@ def decode_record(payload):
     return vals
 
 def walk_table(pages, root, seen=None):
-    """遍历表 b-tree，产出 (rowid, values, complete)。"""
     seen = seen if seen is not None else set()
     if root in seen:
         return
@@ -132,7 +122,6 @@ def walk_table(pages, root, seen=None):
         yield from walk_table(pages, right, seen)
 
 def find_schema(pages):
-    """扫描所有表叶页，找 sqlite_master 记录（第 1 页加密，只能靠特征识别）。"""
     schema = {}
     for i in range(pages.count):
         n = pages.base + i
@@ -232,7 +221,6 @@ def _page_ok(page, size):
     return True
 
 def page_layouts(chunks):
-    """按可信度从高到低给出 [(score, Pages)]：每种页大小补齐后数像 b-tree 页的数量。"""
     plain = b"".join(pl for _, flag, pl in chunks if flag == b"\0\0")
     out = []
     for size in PAGE_SIZES:
@@ -268,7 +256,6 @@ def _is_attribute(b):
         return False
 
 def images_in_layer(data):
-    """解出 .layer 里的所有分块图像，返回 [PIL.Image]（不含解码失败的）。"""
     chunks = c2f_chunks(data)
     for score, pages in page_layouts(chunks):
         imgs = []
@@ -287,7 +274,6 @@ def images_in_layer(data):
     return []
 
 def ink(img):
-    """图像 → 墨量（0..255，越大越浓）。L：值即墨量；RGBA：alpha × (1 − 亮度)。"""
     import numpy as np
     if img.mode == "L":
         return np.asarray(img, dtype=np.uint8)
@@ -296,7 +282,6 @@ def ink(img):
     return np.clip((255.0 - lum) * a[..., 3] / 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 def full_res_mask(data):
-    """从 .layer 取原图墨量；有内容的图里取面积最大的。取不到返回 None。"""
     best = None
     for img in images_in_layer(data):
         m = ink(img)
