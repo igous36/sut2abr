@@ -1,11 +1,7 @@
-"""
-C2F 容器（.sut 素材里的 data/*.layer）解析：跳过加密头，读明文 SQLite 页，解出全分辨率图像。
+# C2F container parser for .sut layers
 
-"""
 import io, os, re, sqlite3, struct, sys, tarfile, zlib
 
-
-# ------------------------------------------------------------------ C2F 容器
 
 def c2f_chunks(data):
     assert data[:8] == b"\x89C2F\r\n\x1a\n", data[:8]
@@ -25,8 +21,6 @@ def c2f_chunks(data):
         out.append((p, payload[:2], payload[2:]))
         p += 8 + ln + 4
     return out
-
-# ------------------------------------------------------------------ SQLite 页解析
 
 def varint(b, p):
     v = 0
@@ -138,8 +132,6 @@ def columns_of(sql):
     body = sql[sql.index("(") + 1:sql.rindex(")")]
     return [c.strip().split()[0].strip('"') for c in body.split(",") if c.strip()]
 
-# ------------------------------------------------------------------ CSP 分块图像（同 .clip 的 Offscreen）
-
 def be(b, i): return int.from_bytes(b[i:i + 4], "big")
 
 def parse_attribute(a):
@@ -199,8 +191,6 @@ def decode_image(attr, blockdata):
             img.paste(tile, (256 * j, 256 * i))
     return img, (w, h, gw, gh, packing[:4], white, len(blocks))
 
-
-# ------------------------------------------------------------------ 页大小检测 + 不依赖 schema 的图像扫描
 
 ENC_BYTES = 5120
 PAGE_SIZES = (1024, 2048, 4096, 8192)

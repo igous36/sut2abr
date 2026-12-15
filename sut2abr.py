@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""
+# Converts Clip Studio Paint brushes to Photoshop brushes
+
+USAGE = """
 sut2abr：把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）
 
 用法:
@@ -17,8 +19,6 @@ import c2f
 
 FULL_RES = True
 __version__ = "0.1.0"
-
-# ---------------------------------------------------------------- .sut 读取
 
 def sut_tables(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -162,22 +162,20 @@ def crop_mask(mask):
         return mask
     return mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
-# ---------------------------------------------------------------- 参数映射
-
 DUAL_BLEND = {
-    0: "Mltp",          # 正常 ≈ 正片叠底
-    1: "Mltp",          # 正片叠底
-    2: "CDdg",          # 线性减淡（发光）≈ 颜色减淡
-    3: "linearBurn",    # 减去 ≈ 线性加深
-    4: "Drkn",          # 变暗
-    5: "Ovrl",          # 变亮 ≈ 叠加
-    6: "CDdg",          # 滤色 ≈ 颜色减淡
-    7: "Ovrl",          # 叠加
-    8: "CDdg",          # 颜色减淡
-    9: "CBrn",          # 颜色加深
-    10: "linearBurn",   # 线性加深
-    11: "hardMix",      # 实色混合
-    12: "linearHeight", # 线性高度
+    0: "Mltp",
+    1: "Mltp",
+    2: "CDdg",
+    3: "linearBurn",
+    4: "Drkn",
+    5: "Ovrl",
+    6: "CDdg",
+    7: "Ovrl",
+    8: "CDdg",
+    9: "CBrn",
+    10: "linearBurn",
+    11: "hardMix",
+    12: "linearHeight",
 }
 
 def map_params(v, tip_w=0, tip_h=0):
@@ -233,15 +231,12 @@ def map_params(v, tip_w=0, tip_h=0):
             "count": int(max(1, min(16, v.get("DualSprayDensity", 1)))) if d_spray else 1,
         }
     if v.get("BrushRibbon", 0):
-        # 带状：近似为笔尖长边沿笔画方向首尾相接盖章
         p["angle_control"] = PS_DIRECTION
         p["angle"] = round(((p["angle"] + 90 + 180) % 360) - 180, 2)
         p["angle_jitter"] = 0.0
         p["spacing"] = 95.0
         p["ribbon"] = True
     return p
-
-# ---------------------------------------------------------------- ABR 写入
 
 def packbits_row(row):
     out = bytearray(); i = 0; n = len(row)
@@ -280,7 +275,6 @@ def sample_block(brush_id, mask):
     sample = bytes([len(bid)]) + bid + struct.pack(">HH", 1, 0) + vmal
     return struct.pack(">I", len(sample)) + sample + b"\0" * (-len(sample) % 4)
 
-# 描述符编码
 def k(key):
     b = key.encode("ascii")
     return struct.pack(">I", 0) + b if len(b) == 4 else struct.pack(">I", len(b)) + b
@@ -351,7 +345,7 @@ def preset_desc(name, sample_id, p):
         ("dualBrush", dual_desc(p)),
         ("brushGroup", O("brushGroup", [("useBrushGroup", B(False))])),
     ]
-    pat = p.get("_pattern")          # (name, id)
+    pat = p.get("_pattern")
     if pat:
         items += [
             ("useTexture", B(True)), ("TxtC", B(p["tex_each_tip"])), ("interpretation", B(True)),
@@ -439,8 +433,6 @@ def build_brushes(files):
             print(f"{os.path.basename(f)}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
     return brushes
 
-# ---------------------------------------------------------------- 拖放模式
-
 def unique_path(path):
     root, ext = os.path.splitext(path)
     n = 2
@@ -473,8 +465,6 @@ def drop(paths):
             fail += 1
     print(f"共生成 {ok} 个 ABR" + (f"，{fail} 个失败" if fail else "") + "。")
 
-# ---------------------------------------------------------------- CLI
-
 def sut_files(arg):
     if os.path.isdir(arg):
         return sorted(os.path.join(arg, f) for f in os.listdir(arg) if f.lower().endswith(".sut"))
@@ -497,7 +487,7 @@ def main():
             print(f"sut2abr v{__version__}  SUT 转 ABR\n\n把 .sut 文件或装有 .sut 的文件夹拖到 sut2abr.exe 图标上即可转换。")
             input("按回车键退出")
         else:
-            print(__doc__)
+            print(USAGE)
         return
     cmd = sys.argv[1]
     if cmd == "inspect":
@@ -538,7 +528,7 @@ def main():
         write_abr(brushes, sys.argv[3])
         print(f"写入 {sys.argv[3]}: {len(brushes)} 个画笔")
     else:
-        print(__doc__)
+        print(USAGE)
 
 if __name__ == "__main__":
     main()
