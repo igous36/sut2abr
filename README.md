@@ -89,6 +89,6 @@ python sut2abr.py inspect  <file.sut>                      # 查看表结构、�
 
 请仅转换你有权使用的笔刷。转换付费笔刷仅供个人自用。
 
-## 许可
+## 许可证
 
-GPL-3.0
+本项目基于 **GNU General Public License v3.0** 发布，详见 [LICENSE](LICENSE)。
