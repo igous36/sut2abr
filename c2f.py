@@ -1,10 +1,11 @@
 # C2F container parser for .sut layers
 
-import io, os, re, sqlite3, struct, sys, tarfile, zlib
+import io, struct, zlib
 
 
 def c2f_chunks(data):
-    assert data[:8] == b"\x89C2F\r\n\x1a\n", data[:8]
+    if data[:8] != b"\x89C2F\r\n\x1a\n":
+        raise ValueError("无效的 C2F 文件头")
     p = 8
     out = []
     while p + 8 <= len(data):
@@ -47,21 +48,23 @@ def cell_payload(pages, page, p, total):
     U = pages.size
     X = U - 35
     if total <= X:
-        return page[p:p + total], True
+        return page[p:p + total], p + total <= len(page)
     M = ((U - 12) * 32 // 255) - 23
     K = M + ((total - M) % (U - 4))
     local = K if K <= X else M
     data = bytearray(page[p:p + local])
     nxt = struct.unpack(">I", page[p + local:p + local + 4])[0]
-    ok = True
+    seen = set()
     while len(data) < total and nxt:
+        if nxt in seen:
+            return bytes(data), False
+        seen.add(nxt)
         op = pages.get(nxt)
         if op is None:
-            ok = False
             break
         nxt = struct.unpack(">I", op[:4])[0]
         data += op[4:4 + min(U - 4, total - len(data))]
-    return bytes(data), ok and len(data) == total
+    return bytes(data), len(data) == total
 
 def decode_record(payload):
     hlen, p = varint(payload, 0)
@@ -136,11 +139,13 @@ def be(b, i): return int.from_bytes(b[i:i + 4], "big")
 
 def parse_attribute(a):
     f = io.BytesIO(a)
-    rd = lambda: int.from_bytes(f.read(4), "big")
+    def rd():
+        return struct.unpack(">I", f.read(4))[0]
     def rs():
         n = rd(); return f.read(2 * n).decode("utf-16-be")
-    hs, info, extra, _ = rd(), rd(), rd(), rd()
-    assert rs() == "Parameter"
+    f.seek(16)
+    if rs() != "Parameter":
+        raise ValueError("缺少图层参数")
     w, h, gw, gh = rd(), rd(), rd(), rd()
     packing = [rd() for _ in range(16)]
     rs(); rd(); white = rd()
@@ -161,6 +166,9 @@ def parse_blocks(d):
             ii += 4 + len(CHECK) + 12 + len(blocks) * 4
         elif d[ii + 8:ii + 8 + len(BEGIN)] == BEGIN:
             size = be(d, ii)
+            # The size includes both markers. A zero length would stall the cursor.
+            if size < 8 + len(BEGIN) + 20 + 4 + len(END) or ii + size > len(d):
+                raise ValueError(f"invalid block size {size} at {ii}")
             blk = d[ii + 8 + len(BEGIN):ii + size - (4 + len(END))]
             blocks.append(bytes(blk[28:]) if be(blk, 16) else None)
             ii += size
@@ -168,27 +176,37 @@ def parse_blocks(d):
             raise ValueError(f"unknown block at {ii}: {bytes(d[ii:ii+40])!r}")
     return blocks
 
+TILE = 256
+TILE_PIXELS = TILE * TILE
+
+def decode_tile(compressed, rgba):
+    from PIL import Image
+    # A tile needs one alpha plane and an optional BGRX plane.
+    required = TILE_PIXELS * (5 if rgba else 1)
+    pixels = zlib.decompressobj().decompress(compressed, required)
+    if len(pixels) != required:
+        raise ValueError("图块数据不完整")
+    alpha = Image.frombytes("L", (TILE, TILE), pixels[:TILE_PIXELS])
+    if not rgba:
+        return alpha
+    blue, green, red, _ = Image.frombytes("RGBA", (TILE, TILE), pixels[TILE_PIXELS:]).split()
+    return Image.merge("RGBA", (red, green, blue, alpha))
+
 def decode_image(attr, blockdata):
     from PIL import Image
     w, h, gw, gh, packing, white = parse_attribute(attr)
+    if min(w, h, gw, gh) <= 0 or (Image.MAX_IMAGE_PIXELS and w * h > Image.MAX_IMAGE_PIXELS):
+        raise ValueError("图层尺寸无效或过大")
     blocks = parse_blocks(blockdata)
     rgba = (packing[1], packing[2]) == (1, 4)
-    img = Image.new("RGBA" if rgba else "L", (w, h), (255, 255, 255, 255) if (rgba and white) else (0, 0, 0, 0) if rgba else (255 if white else 0))
-    k = 256 * 256
-    for i in range(gh):
-        for j in range(gw):
-            b = blocks[i * gw + j] if i * gw + j < len(blocks) else None
-            if not b:
-                continue
-            px = zlib.decompress(b)
-            if rgba:
-                a = Image.frombuffer("L", (256, 256), px[:k], "raw")
-                bgrx = Image.frombuffer("RGBA", (256, 256), px[k:5 * k], "raw")
-                bb, gg, rr, _ = bgrx.split()
-                tile = Image.merge("RGBA", (rr, gg, bb, a))
-            else:
-                tile = Image.frombuffer("L", (256, 256), px[:k], "raw")
-            img.paste(tile, (256 * j, 256 * i))
+    background = 255 if white else 0
+    img = Image.new("RGBA" if rgba else "L", (w, h), (background,) * 4 if rgba else background)
+    for index, block in enumerate(blocks):
+        row, col = divmod(index, gw)
+        if row >= gh or row * TILE >= h:
+            break
+        if block and col * TILE < w:
+            img.paste(decode_tile(block, rgba), (col * TILE, row * TILE))
     return img, (w, h, gw, gh, packing[:4], white, len(blocks))
 
 
