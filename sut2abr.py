@@ -2,13 +2,13 @@
 # Converts Clip Studio Paint brushes to Photoshop brushes
 
 USAGE = """
-sut2abr：把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）
+sut2abr：把 Clip Studio Paint 笔刷（.sut / .sutg）转换为 Photoshop 笔刷（.abr）
 
 用法:
-  python sut2abr.py <file.sut|dir> ...                 拖放模式：每个 .sut 生成同名 .abr，文件夹合成一个 .abr
-  python sut2abr.py inspect  <file.sut>                 打印表结构和 Variant 参数
-  python sut2abr.py extract  <file.sut|dir> <out_dir>   提取笔尖 PNG 和参数 JSON
-  python sut2abr.py convert  <file.sut|dir> <out.abr> [--tex-variants] [--thumb]   转换为 Photoshop ABR (v6.2)
+  python sut2abr.py <file.sut|file.sutg|dir> ...                 拖放模式：每个文件生成同名 .abr，文件夹合成一个 .abr
+  python sut2abr.py inspect  <file.sut|file.sutg>                打印表结构和 Variant 参数
+  python sut2abr.py extract  <file.sut|file.sutg|dir> <out_dir>  提取笔尖 PNG 和参数 JSON
+  python sut2abr.py convert  <file.sut|file.sutg|dir> <out.abr> [--tex-variants] [--thumb]   转换为 Photoshop ABR (v6.2)
 
 依赖: Python 3.7+, Pillow, numpy
 """
@@ -94,36 +94,101 @@ def jitter(eff):
         return 0.0
     return float(100 - max(0, min(100, eff["rand_min"])))
 
-def read_sut(path):
+SUT_EXTS = (".sut", ".sutg")
+
+def is_sut_file(path):
+    return path.lower().endswith(SUT_EXTS)
+
+def _ordered_nodes(con, variants_by_id):
+    try:
+        node_rows = con.execute(
+            "SELECT NodeUuid, NodeName, NodeVariantID, NodeFirstChildUuid, NodeNextUuid FROM Node ORDER BY _PW_ID"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        rows = con.execute("SELECT NodeName, NodeVariantID FROM Node ORDER BY _PW_ID").fetchall()
+        return [(n, variants_by_id[v]) for n, v in rows if v in variants_by_id]
+
+    root = None
+    try:
+        r = con.execute("SELECT RootUuid FROM Manager LIMIT 1").fetchone()
+        root = r[0] if r else None
+    except sqlite3.OperationalError:
+        pass
+
+    by_uuid = {u: (n, v, fc, nx) for u, n, v, fc, nx in node_rows if u}
+    ordered, visited = [], set()
+
+    def walk(u):
+        while u and u in by_uuid and u not in visited:
+            visited.add(u)
+            n, v, fc, nx = by_uuid[u]
+            if v in variants_by_id:
+                ordered.append((n, variants_by_id[v]))
+            if fc and fc in by_uuid:
+                walk(fc)
+            u = nx
+
+    if root in by_uuid:
+        walk(root)
+    for u, n, v, _fc, _nx in node_rows:
+        if u not in visited and v in variants_by_id:
+            visited.add(u)
+            ordered.append((n, variants_by_id[v]))
+    return ordered
+
+def read_suts(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         cur = con.execute("SELECT * FROM Variant ORDER BY _PW_ID")
         cols = [d[0] for d in cur.description]
         rows = cur.fetchall()
-        node = con.execute("SELECT NodeName, NodeVariantID FROM Node").fetchone()
-        name, vid = (node[0], node[1]) if node else (None, None)
-        row = next((r for r in rows if vid is not None and r[cols.index("VariantID")] == vid), rows[0] if rows else None)
-        variant = {c: v for c, v in zip(cols, row or []) if v is not None}
+        vid_idx = cols.index("VariantID")
+        variants_by_id = {}
+        for r in rows:
+            variants_by_id[r[vid_idx]] = {c: v for c, v in zip(cols, r) if v is not None}
+
+        entries = _ordered_nodes(con, variants_by_id)
+        if not entries and rows:
+            node = con.execute("SELECT NodeName FROM Node").fetchone()
+            first_v = {c: v for c, v in zip(cols, rows[0]) if v is not None}
+            entries = [(node[0] if node else None, first_v)]
+
         materials = {}
         try:
             for opath, blob in con.execute("SELECT OriginalPath, FileData FROM MaterialFile"):
                 materials[opath] = blob
         except sqlite3.OperationalError:
             pass
-        def mats(col):
-            return [materials[p] for p in blob_paths(variant.get(col)) if p in materials]
-        tip_blobs = mats("BrushPatternImageArray") if variant.get("BrushUsePatternImage") else []
-        dual_blobs = mats("DualPatternImageArray") if variant.get("UseDualBrush") and variant.get("DualUsePatternImage") else []
-        tex_blobs = mats("TextureImage")
-        tips = [png_from_blob(b) for b in tip_blobs]
-        return {"name": name or os.path.splitext(os.path.basename(path))[0],
+
+        fallback_name = os.path.splitext(os.path.basename(path))[0]
+        results = []
+        for name, variant in entries:
+            def mats(col):
+                return [materials[p] for p in blob_paths(variant.get(col)) if p in materials]
+            tip_blobs = mats("BrushPatternImageArray") if variant.get("BrushUsePatternImage") else []
+            dual_blobs = mats("DualPatternImageArray") if variant.get("UseDualBrush") and variant.get("DualUsePatternImage") else []
+            tex_blobs = mats("TextureImage")
+            tips = [png_from_blob(b) for b in tip_blobs]
+            results.append({
+                "name": name or fallback_name,
                 "variant": variant,
-                "tips": [t for t in tips if t], "tip_blobs": [b for b, t in zip(tip_blobs, tips) if t],
+                "tips": [t for t in tips if t],
+                "tip_blobs": [b for b, t in zip(tip_blobs, tips) if t],
                 "dual_tips": dual_blobs,
                 "texture_png": png_from_blob(tex_blobs[0]) if tex_blobs else None,
-                "texture_blob": tex_blobs[0] if tex_blobs else None}
+                "texture_blob": tex_blobs[0] if tex_blobs else None,
+            })
+        return results
     finally:
         con.close()
+
+def read_sut(path):
+    items = read_suts(path)
+    return items[0] if items else {
+        "name": os.path.splitext(os.path.basename(path))[0],
+        "variant": {}, "tips": [], "tip_blobs": [], "dual_tips": [],
+        "texture_png": None, "texture_blob": None,
+    }
 
 def tip_to_mask(png_bytes):
     im = Image.open(io.BytesIO(png_bytes))
@@ -414,23 +479,23 @@ def write_abr(brushes, out_path):
 def build_brushes(files):
     brushes = []
     for f in files:
-        s = read_sut(f)
-        dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
-        dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
-        tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
-        extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
-                        (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
-        if not s["tips"]:
-            p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-            brushes.append((s["name"], None, p))
-            print(f"{os.path.basename(f)}: 无图像笔尖，转换为圆形笔刷{extra}"); continue
-        for i, blob in enumerate(s["tip_blobs"]):
-            mask, src = material_mask(blob)
-            mask = crop_mask(mask)
-            p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-            nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
-            brushes.append((nm, mask, p))
-            print(f"{os.path.basename(f)}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
+        for s in read_suts(f):
+            dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
+            dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
+            tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
+            extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
+                            (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
+            if not s["tips"]:
+                p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+                brushes.append((s["name"], None, p))
+                print(f"{os.path.basename(f)}: {s['name']}，无图像笔尖，转换为圆形笔刷{extra}"); continue
+            for i, blob in enumerate(s["tip_blobs"]):
+                mask, src = material_mask(blob)
+                mask = crop_mask(mask)
+                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+                nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
+                brushes.append((nm, mask, p))
+                print(f"{os.path.basename(f)}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
     return brushes
 
 def unique_path(path):
@@ -441,7 +506,7 @@ def unique_path(path):
     return path
 
 def drop(paths):
-    print(f"sut2abr v{__version__}  SUT 转 ABR\n")
+    print(f"sut2abr v{__version__}  SUT / SUTG 转 ABR\n")
     ok = fail = 0
     for path in paths:
         path = os.path.abspath(path)
@@ -449,12 +514,12 @@ def drop(paths):
             if os.path.isdir(path):
                 files = sut_files(path)
                 if not files:
-                    print(f"跳过：{path} 里没有 .sut 文件\n"); continue
+                    print(f"跳过：{path} 里没有 .sut / .sutg 文件\n"); continue
                 out = os.path.join(os.path.dirname(path), os.path.basename(path.rstrip("\\/")) + ".abr")
-            elif path.lower().endswith(".sut"):
+            elif is_sut_file(path):
                 files, out = [path], os.path.splitext(path)[0] + ".abr"
             else:
-                print(f"跳过：{os.path.basename(path)} 不是 .sut 文件\n"); continue
+                print(f"跳过：{os.path.basename(path)} 不是 .sut / .sutg 文件\n"); continue
             brushes = build_brushes(files)
             out = unique_path(out)
             write_abr(brushes, out)
@@ -467,7 +532,7 @@ def drop(paths):
 
 def sut_files(arg):
     if os.path.isdir(arg):
-        return sorted(os.path.join(arg, f) for f in os.listdir(arg) if f.lower().endswith(".sut"))
+        return sorted(os.path.join(arg, f) for f in os.listdir(arg) if is_sut_file(f))
     return [arg]
 
 COMMANDS = ("inspect", "extract", "convert")
@@ -484,7 +549,7 @@ def main():
         return
     if len(sys.argv) < 3:
         if frozen:
-            print(f"sut2abr v{__version__}  SUT 转 ABR\n\n把 .sut 文件或装有 .sut 的文件夹拖到 sut2abr.exe 图标上即可转换。")
+            print(f"sut2abr v{__version__}  SUT / SUTG 转 ABR\n\n把 .sut / .sutg 文件或文件夹拖到 sut2abr.exe 图标上即可转换。")
             input("按回车键退出")
         else:
             print(USAGE)
@@ -493,24 +558,35 @@ def main():
     if cmd == "inspect":
         path = sys.argv[2]
         print(json.dumps(sut_tables(path), ensure_ascii=False, indent=1))
-        s = read_sut(path)
-        print("name:", s["name"], "tips:", len(s["tips"]), "dual tips:", len(s["dual_tips"]), "texture:", bool(s["texture_png"]))
-        print("mapped:", json.dumps(map_params(s["variant"]), ensure_ascii=False))
-        print(json.dumps({k: _jsonable(v) for k, v in s["variant"].items()}, ensure_ascii=False, indent=1))
+        items = read_suts(path)
+        if len(items) > 1:
+            print(f"brushes: {len(items)}")
+        for idx, s in enumerate(items):
+            prefix = f"[{idx + 1}/{len(items)}] " if len(items) > 1 else ""
+            print(f"{prefix}name:", s["name"], "tips:", len(s["tips"]), "dual tips:", len(s["dual_tips"]), "texture:", bool(s["texture_png"]))
+            print("mapped:", json.dumps(map_params(s["variant"]), ensure_ascii=False))
+            if len(items) == 1:
+                print(json.dumps({k: _jsonable(v) for k, v in s["variant"].items()}, ensure_ascii=False, indent=1))
     elif cmd == "extract":
         out = sys.argv[3]; os.makedirs(out, exist_ok=True)
         for f in sut_files(sys.argv[2]):
-            s = read_sut(f); base = os.path.splitext(os.path.basename(f))[0]
-            for i, png in enumerate(s["tips"]):
-                open(os.path.join(out, f"{base}_{i:02d}.png"), "wb").write(png)
-                m, src = material_mask(s["tip_blobs"][i])
-                if src == "原图":
-                    Image.fromarray(255 - m).save(os.path.join(out, f"{base}_{i:02d}_full_{m.shape[1]}x{m.shape[0]}.png"))
-            if s["texture_png"]:
-                open(os.path.join(out, f"{base}_texture.png"), "wb").write(s["texture_png"])
-            json.dump({"name": s["name"], "variant": {k: _jsonable(v) for k, v in s["variant"].items()}},
-                      open(os.path.join(out, f"{base}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-            print(f"{f}: {len(s['tips'])} 个笔尖")
+            items = read_suts(f); stem = os.path.splitext(os.path.basename(f))[0]
+            for idx, s in enumerate(items):
+                if len(items) == 1:
+                    base = stem
+                else:
+                    safe = "".join(c if c not in '\\/:*?"<>|' else "_" for c in s["name"]).strip() or f"brush_{idx + 1}"
+                    base = f"{stem}_{idx + 1:02d}_{safe}"
+                for i, png in enumerate(s["tips"]):
+                    open(os.path.join(out, f"{base}_{i:02d}.png"), "wb").write(png)
+                    m, src = material_mask(s["tip_blobs"][i])
+                    if src == "原图":
+                        Image.fromarray(255 - m).save(os.path.join(out, f"{base}_{i:02d}_full_{m.shape[1]}x{m.shape[0]}.png"))
+                if s["texture_png"]:
+                    open(os.path.join(out, f"{base}_texture.png"), "wb").write(s["texture_png"])
+                json.dump({"name": s["name"], "variant": {k: _jsonable(v) for k, v in s["variant"].items()}},
+                          open(os.path.join(out, f"{base}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+                print(f"{f} ({s['name']}): {len(s['tips'])} 个笔尖")
     elif cmd == "convert":
         global FULL_RES
         variants = "--tex-variants" in sys.argv

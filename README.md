@@ -4,8 +4,8 @@
 
 # sut2abr（CSP 笔刷 SUT 转 ABR）
 
-**免费开源的 sut 转 abr 工具，把 Clip Studio Paint（CSP / 优动漫）笔刷（`.sut`）转换为 Photoshop（PS）笔刷（`.abr`）。**<br/>
-Free open-source sut to abr converter · Windows 拖拽批量转换 / macOS & Linux CLI
+**免费开源的 sut 转 abr 工具，把 Clip Studio Paint（CSP / 优动漫）笔刷（`.sut` / `.sutg` 笔刷组）转换为 Photoshop（PS）笔刷（`.abr`）。**<br/>
+Free open-source sut / sutg to abr converter · Windows 拖拽批量转换 / macOS & Linux CLI
 
 [![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&style=flat-square&color=blue)](../../releases)
 [![downloads](https://img.shields.io/github/downloads/igous36/sut2abr/total?label=downloads&style=flat-square&color=informational)](../../releases)
@@ -28,16 +28,16 @@ Free open-source sut to abr converter · Windows 拖拽批量转换 / macOS & Li
 | macOS（Intel） | `sut2abr-macos-x64.tar.gz` |
 | Linux | `sut2abr-linux-x64.tar.gz` |
 
-**Windows**：把 `.sut` 文件或装有 `.sut` 的文件夹**直接拖放到 `sut2abr.exe` 图标上**即可。
+**Windows**：把 `.sut` / `.sutg` 文件或装有笔刷的文件夹**直接拖放到 `sut2abr.exe` 图标上**即可。
 
 **macOS / Linux**：解压后在终端运行：
 
 ```bash
-./sut2abr 笔刷.sut          # 也可以传多个文件或文件夹
+./sut2abr 笔刷.sut          # 也支持 .sutg 笔刷组、多个文件或文件夹
 ```
 
 > [!TIP]
-> - 传入单个 `.sut` 会生成同名 `.abr`；传入**文件夹**时，文件夹里的全部笔刷会自动合并为一个 `文件夹名.abr`。
+> - 传入单个 `.sut` 会生成同名 `.abr`；传入 **`.sutg` 笔刷组**会按 CSP 面板顺序将整组笔刷打包为一个同名 `.abr`；传入**文件夹**时，文件夹里的全部 `.sut` / `.sutg` 会自动合并为一个 `文件夹名.abr`。
 > - 转换完成后，在 Photoshop「画笔」面板右上角菜单选择 **导入画笔…** 即可载入。
 
 > [!NOTE]
@@ -50,7 +50,7 @@ Free open-source sut to abr converter · Windows 拖拽批量转换 / macOS & Li
 
 ```mermaid
 flowchart LR
-    A["CSP 笔刷 (.sut)<br/>SQLite 数据库 + C2F 容器"] --> B["提取笔尖与纸张纹理<br/>全分辨率原图 / 300px 兜底"]
+    A["CSP 笔刷 (.sut / .sutg)<br/>SQLite 数据库 + C2F 容器"] --> B["提取笔尖与纸张纹理<br/>全分辨率原图 / 300px 兜底"]
     B --> C["参数映射<br/>尺寸 · 笔压 · 散布 · 双重画笔"]
     C --> D["Photoshop 笔刷 (.abr)<br/>采样笔尖 + 图案纹理写入"]
 ```
@@ -82,10 +82,10 @@ flowchart LR
 ```bash
 pip install -r requirements.txt          # Pillow、numpy；Python 3.7+
 
-python sut2abr.py <file.sut | 文件夹> ...                  # 拖放模式，同上
-python sut2abr.py convert  <file.sut | 文件夹> <out.abr>   # 转换
-python sut2abr.py extract  <file.sut | 文件夹> <out_dir>   # 导出笔尖、纸张纹理 PNG 和参数 JSON
-python sut2abr.py inspect  <file.sut>                      # 查看表结构、原始参数和映射结果
+python sut2abr.py <file.sut|file.sutg|dir> ...                 # 拖放模式，同上
+python sut2abr.py convert  <file.sut|file.sutg|dir> <out.abr>  # 转换
+python sut2abr.py extract  <file.sut|file.sutg|dir> <out_dir>  # 导出笔尖、纸张纹理 PNG 和参数 JSON
+python sut2abr.py inspect  <file.sut|file.sutg>                # 查看表结构、原始参数和映射结果
 ```
 
 - `convert` 额外参数 `--tex-variants`：带纸张纹理的笔刷会再输出一支「纹理反相」的版本，用于对照纹理的明暗方向。
