@@ -42,10 +42,16 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
       - name: Build
-        run: >
-          pyinstaller --noconfirm --clean --onefile --console --name sut2abr
-          --exclude-module tkinter --exclude-module unittest --exclude-module pydoc
-          sut2abr.py
+        shell: bash
+        run: |
+          icon_args=()
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            icon_args=(--icon docs/logo.ico)
+          fi
+          pyinstaller --noconfirm --clean --onefile --console --name sut2abr \
+            "${icon_args[@]}" \
+            --exclude-module tkinter --exclude-module unittest --exclude-module pydoc \
+            sut2abr.py
       - name: Test binary
         shell: bash
         run: |
