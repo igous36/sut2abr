@@ -56,7 +56,7 @@ Free open-source sut / sutg to abr converter · Windows 拖拽批量转换 / mac
 
 ```mermaid
 flowchart LR
-    A["CSP 笔刷 (.sut / .sutg)<br/>SQLite 数据库 + C2F 容器"] --> B["提取笔尖与纸张纹理<br/>全分辨率原图 / 300px 兜底"]
+    A["CSP 笔刷 (.sut / .sutg)<br/>SQLite 数据库 + C2F 容器"] --> B["提取笔尖与纸张纹理<br/>全分辨率原图 / 备用缩略图"]
     B --> C["参数映射<br/>尺寸 · 笔压 · 散布 · 双重画笔"]
     C --> D["Photoshop 笔刷 (.abr)<br/>采样笔尖 + 图案纹理写入"]
 ```
