@@ -20,7 +20,6 @@
     <!-- Clean minimalist brush-tip dab + tapered stroke on left card -->
     <path d="M116 286 C120 248, 134 214, 158 190" fill="none" stroke="#E8EBF2" stroke-width="18" stroke-linecap="round"/>
     <circle cx="158" cy="284" r="9" fill="#B9C3D8"/>
-    <circle cx="136" cy="194" r="6" fill="#B9C3D8" opacity="0.75"/>
   </g>
 
   <!-- Front elevated card (.abr target, Lapsit crisp white) -->
