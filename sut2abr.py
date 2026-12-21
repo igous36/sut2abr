@@ -20,6 +20,48 @@ import c2f
 FULL_RES = True
 __version__ = "0.1.1"
 
+def _enable_vt():
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        ok = False
+        for std_id in (-11, -12):  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            h = k32.GetStdHandle(std_id)
+            mode = ctypes.c_uint32()
+            if h and k32.GetConsoleMode(h, ctypes.byref(mode)):
+                if k32.SetConsoleMode(h, mode.value | 0x0004):
+                    ok = True
+        return ok
+    except Exception:
+        return False
+
+def _use_color():
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("CLICOLOR_FORCE", "0") not in ("", "0"):
+        return True
+    return bool(sys.stdout and sys.stdout.isatty())
+
+_COLOR = False
+
+def _c(code, text):
+    return f"\x1b[{code}m{text}\x1b[0m" if _COLOR else str(text)
+
+def _accent(t): return _c("1;38;2;242;208;0", t)
+def _dim(t): return _c("90", t)
+def _ok(t): return _c("32", t)
+def _ok_b(t): return _c("1;32", t)
+def _warn(t): return _c("33", t)
+def _err(t): return _c("1;31", t)
+def _idx(t): return _c("36", t)
+def _bold(t): return _c("1", t)
+
+def _banner():
+    print(f"{_accent(f'sut2abr v{__version__}')}  {_dim('·  CSP 笔刷 (.sut / .sutg) → Photoshop (.abr)')}")
+    print(_dim("─" * 52))
+
 def sut_tables(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
@@ -217,7 +259,7 @@ def material_mask(blob):
             if m is not None:
                 return m, "原图"
         except Exception as e:
-            print(f"  原图解析失败，改为使用缩略图: {e!r}")
+            print(f"  {_warn('!')} {_dim(f'原图解析失败，改为使用缩略图: {e!r}')}")
     png = png_from_blob(blob)
     return (tip_to_mask(png), "缩略图") if png else (None, None)
 
@@ -477,25 +519,31 @@ def write_abr(brushes, out_path):
         f.write(data)
 
 def build_brushes(files):
+    items = [(f, s) for f in files for s in read_suts(f)]
+    total = len(items)
+    pad = len(str(max(1, total)))
     brushes = []
-    for f in files:
-        for s in read_suts(f):
-            dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
-            dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
-            tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
-            extra = "".join(f"，{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
-                            (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None)
-            if not s["tips"]:
-                p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-                brushes.append((s["name"], None, p))
-                print(f"{os.path.basename(f)}: {s['name']}，无图像笔尖，转换为圆形笔刷{extra}"); continue
-            for i, blob in enumerate(s["tip_blobs"]):
-                mask, src = material_mask(blob)
-                mask = crop_mask(mask)
-                p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
-                nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
-                brushes.append((nm, mask, p))
-                print(f"{os.path.basename(f)}: {nm}，笔尖{src} {mask.shape[1]}x{mask.shape[0]}{extra}")
+    for n_idx, (f, s) in enumerate(items, 1):
+        tag = _idx(f"[{n_idx:0{pad}d}/{total}]") if total > 1 else _ok("✓")
+        dual_mask, dsrc = material_mask(s["dual_tips"][0]) if s["dual_tips"] else (None, None)
+        dual_mask = crop_mask(dual_mask) if dual_mask is not None else None
+        tex, tsrc = material_mask(s["texture_blob"]) if s["texture_blob"] is not None else (None, None)
+        extras = [f"{n}{src} {m.shape[1]}x{m.shape[0]}" for n, m, src in
+                  (("双重笔尖", dual_mask, dsrc), ("纹理", tex, tsrc)) if m is not None]
+        if not s["tips"]:
+            p = map_params(s["variant"]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+            brushes.append((s["name"], None, p))
+            meta = " · ".join(["圆形笔刷"] + extras)
+            print(f"  {tag} {_bold(s['name'])}  {_dim(meta)}")
+            continue
+        for i, blob in enumerate(s["tip_blobs"]):
+            mask, src = material_mask(blob)
+            mask = crop_mask(mask)
+            p = map_params(s["variant"], mask.shape[1], mask.shape[0]); p["_texture"] = tex; p["_dual_mask"] = dual_mask
+            nm = s["name"] if len(s["tips"]) == 1 else f"{s['name']} {i + 1}"
+            brushes.append((nm, mask, p))
+            meta = " · ".join([f"笔尖{src} {mask.shape[1]}x{mask.shape[0]}"] + extras)
+            print(f"  {tag} {_bold(nm)}  {_dim(meta)}")
     return brushes
 
 def unique_path(path):
@@ -506,7 +554,7 @@ def unique_path(path):
     return path
 
 def drop(paths):
-    print(f"sut2abr v{__version__}  SUT / SUTG 转 ABR\n")
+    _banner()
     ok = fail = 0
     for path in paths:
         path = os.path.abspath(path)
@@ -514,21 +562,27 @@ def drop(paths):
             if os.path.isdir(path):
                 files = sut_files(path)
                 if not files:
-                    print(f"跳过：{path} 里没有 .sut / .sutg 文件\n"); continue
+                    print(f"{_warn('! 跳过')}  {path} {_dim('里没有 .sut / .sutg 文件')}\n"); continue
                 out = os.path.join(os.path.dirname(path), os.path.basename(path.rstrip("\\/")) + ".abr")
             elif is_sut_file(path):
                 files, out = [path], os.path.splitext(path)[0] + ".abr"
             else:
-                print(f"跳过：{os.path.basename(path)} 不是 .sut / .sutg 文件\n"); continue
+                print(f"{_warn('! 跳过')}  {os.path.basename(path)} {_dim('不是 .sut / .sutg 文件')}\n"); continue
+            print(f"\n{_bold(os.path.basename(path))}")
             brushes = build_brushes(files)
             out = unique_path(out)
             write_abr(brushes, out)
-            print(f"完成：{out}（{len(brushes)} 个画笔）\n")
+            print(f"{_ok_b('✓ 完成')}  {out}  {_accent(f'({len(brushes)} 个画笔)')}\n")
             ok += 1
         except Exception as e:
-            print(f"失败：{path}\n  {e!r}\n")
+            print(f"{_err('✗ 失败')}  {path}\n  {_dim(repr(e))}\n")
             fail += 1
-    print(f"共生成 {ok} 个 ABR" + (f"，{fail} 个失败" if fail else "") + "。")
+    print(_dim("─" * 52))
+    summary = f"共生成 {ok} 个 ABR"
+    if fail:
+        print(f"{_ok_b(summary)}，{_err(f'{fail} 个失败')}。")
+    else:
+        print(f"{_ok_b(summary)}。")
 
 def sut_files(arg):
     if os.path.isdir(arg):
@@ -538,19 +592,22 @@ def sut_files(arg):
 COMMANDS = ("inspect", "extract", "convert")
 
 def main():
+    global _COLOR
     for stream in (sys.stdout, sys.stderr):
         if stream and hasattr(stream, "reconfigure") and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="replace")
+    _COLOR = _use_color() and _enable_vt()
     frozen = getattr(sys, "frozen", False)
     if len(sys.argv) > 1 and sys.argv[1] not in COMMANDS and all(os.path.exists(a) for a in sys.argv[1:]):
         drop(sys.argv[1:])
         if frozen:
-            input("\n按回车键退出")
+            input(f"\n{_dim('按回车键退出')}")
         return
     if len(sys.argv) < 3:
         if frozen:
-            print(f"sut2abr v{__version__}  SUT / SUTG 转 ABR\n\n把 .sut / .sutg 文件或文件夹拖到 sut2abr.exe 图标上即可转换。")
-            input("按回车键退出")
+            _banner()
+            print(f"\n把 {_bold('.sut / .sutg')} 文件或文件夹拖到 {_accent('sut2abr.exe')} 图标上即可转换。\n")
+            input(_dim("按回车键退出"))
         else:
             print(USAGE)
         return
@@ -602,7 +659,7 @@ def main():
                     extra.append((nm + " 纹理反相", mask, q))
             brushes += extra
         write_abr(brushes, sys.argv[3])
-        print(f"写入 {sys.argv[3]}: {len(brushes)} 个画笔")
+        print(f"{_ok_b('✓ 写入')} {sys.argv[3]}  {_accent(f'({len(brushes)} 个画笔)')}")
     else:
         print(USAGE)
 
