@@ -5,10 +5,9 @@
 [![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&color=orange)](../../releases)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#用法)
 
-> .sut 转 .abr 工具。
-
-**把 Clip Studio Paint 笔刷（.sut）转换为 Photoshop 笔刷（.abr）。**
-**Convert Clip Studio Paint brushes (.sut) to Photoshop brushes (.abr).**
+> 免费开源的 **sut转abr** 工具：把 **Clip Studio Paint（CSP / 优动漫）笔刷（.sut）** 转换为 **Photoshop（PS）笔刷（.abr）**，支持 Windows 拖拽批量转换。
+>
+> Free open-source **sut to abr** converter: convert Clip Studio Paint (.sut) brushes to Photoshop (.abr) brushes.
 
 ## 如何使用
 
