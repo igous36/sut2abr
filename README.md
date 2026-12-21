@@ -19,6 +19,8 @@ Free open-source sut / sutg to abr converter · Windows 拖拽批量转换 / mac
 
 <img src="docs/demo-sutg.webp" alt="拖放 .sutg 笔刷组转换为 .abr 演示" width="760" />
 
+<sub>演示：将 `.sutg` 笔刷组拖放到 `sut2abr.exe` 图标上，一键转换为包含全部笔刷的 `.abr` 文件</sub>
+
 </div>
 
 ## 如何使用
