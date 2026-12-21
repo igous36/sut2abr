@@ -18,7 +18,7 @@ from PIL import Image
 import c2f
 
 FULL_RES = True
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 def sut_tables(path):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
