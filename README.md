@@ -5,7 +5,7 @@
 # sut2abr（CSP 笔刷 SUT 转 ABR）
 
 **免费开源的 sut 转 abr 工具，把 Clip Studio Paint（CSP / 优动漫）笔刷（.sut）转换为 Photoshop（PS）笔刷（.abr）。**<br/>
-Free open-source sut to abr converter · Windows 拖拽批量转换 / macOS & Linux CLI
+Free open-source sut to abr converter · Windows / macOS & Linux CLI
 
 [![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&style=flat-square&color=blue)](../../releases)
 [![python](https://img.shields.io/badge/Python-3.7%2B-brightgreen?style=flat-square)](requirements.txt)
