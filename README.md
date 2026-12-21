@@ -1,14 +1,18 @@
-# sut2abr
+<div align="center">
 
-[![license](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.7%2B-blue)](requirements.txt)
-[![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&color=orange)](../../releases)
-[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#用法)
+<img src="docs/logo.svg" alt="sut2abr" width="128" height="128" />
 
-> 免费开源的 **sut转abr** 工具：把 **Clip Studio Paint（CSP / 优动漫）笔刷（.sut）** 转换为 **Photoshop（PS）笔刷（.abr）**，支持 Windows 拖拽批量转换。
->
-> Free open-source **sut to abr** converter: convert Clip Studio Paint (.sut) brushes to Photoshop (.abr) brushes.
+# sut2abr（CSP 笔刷 SUT 转 ABR）
 
+**免费开源的 sut 转 abr 工具，把 Clip Studio Paint（CSP / 优动漫）笔刷（.sut）转换为 Photoshop（PS）笔刷（.abr）。**<br/>
+Free open-source sut to abr converter · Windows 拖拽批量转换 / macOS & Linux CLI
+
+[![release](https://img.shields.io/github/v/release/igous36/sut2abr?label=release&style=flat-square&color=blue)](../../releases)
+[![python](https://img.shields.io/badge/Python-3.7%2B-brightgreen?style=flat-square)](requirements.txt)
+[![platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-008080?style=flat-square)](#如何使用)
+[![license](https://img.shields.io/badge/License-GPL--3.0-green?style=flat-square)](LICENSE)
+
+</div>
 ## 如何使用
 
 在 [Releases](../../releases) 下载对应平台的文件。
