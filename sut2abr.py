@@ -20,7 +20,7 @@ from PIL import Image
 import c2f
 
 MAX_RLE_ROW = 0xffff
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 def open_sut(path):
     return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
