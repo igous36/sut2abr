@@ -7,6 +7,7 @@ import struct
 import tempfile
 import unittest
 import zlib
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,7 +48,7 @@ class ConversionTests(unittest.TestCase):
 
     def make_group(self):
         group = self.root / "笔刷组 #2%.sutg"
-        with sqlite3.connect(group) as db:
+        with closing(sqlite3.connect(group)) as db, db:
             db.executescript("""
                 CREATE TABLE Node(_PW_ID, NodeUuid, NodeName, NodeVariantID, NodeFirstChildUuid, NodeNextUuid);
                 CREATE TABLE Manager(RootUuid);
@@ -88,7 +89,7 @@ class ConversionTests(unittest.TestCase):
 
     def test_empty_group_does_not_create_output(self):
         group = self.make_group()
-        with sqlite3.connect(group) as db:
+        with closing(sqlite3.connect(group)) as db, db:
             db.execute("DELETE FROM Variant")
         with self.assertRaises(ValueError):
             abr.build_brushes([group])
